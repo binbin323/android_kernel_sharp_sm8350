@@ -2195,7 +2195,7 @@ static long shbatt_drv_ioctl(
 	return ret;
 }
 
-static bool cap_learning_init_battery_depleted()
+static bool cap_learning_init_battery_depleted(void)
 {
     bool isResult = false;
 
