@@ -1024,6 +1024,9 @@ static int device_resume(struct device *dev, pm_message_t state, bool async)
 		info = "driver ";
 		callback = pm_op(dev->driver->pm, state);
 	}
+#ifdef CONFIG_SHARP_PNP_SLEEP_DEBUG
+	pr_info( "%s(): Executing resume callbacks is started.\n", __func__ );
+#endif /* CONFIG_SHARP_PNP_SLEEP_DEBUG */
 
  End:
 	error = dpm_run_callback(callback, dev, state, info);
@@ -1880,6 +1883,9 @@ int dpm_suspend(pm_message_t state)
 	mutex_lock(&dpm_list_mtx);
 	pm_transition = state;
 	async_error = 0;
+#ifdef CONFIG_SHARP_PNP_SLEEP_DEBUG
+	pr_info( "%s(): Executing suspend callbacks is started.\n", __func__ );
+#endif /* CONFIG_SHARP_PNP_SLEEP_DEBUG */
 	while (!list_empty(&dpm_prepared_list)) {
 		struct device *dev = to_device(dpm_prepared_list.prev);
 

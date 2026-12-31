@@ -208,7 +208,7 @@ int rtc6226_get_all_registers(struct rtc6226_device *radio)
 int rtc6226_vidioc_querycap(struct file *file, void *priv,
 	struct v4l2_capability *capability)
 {
-	FMDBG("%s enter\n", __func__);
+	pr_info("%s enter\n", __func__);
 	strlcpy(capability->driver, DRIVER_NAME, sizeof(capability->driver));
 	strlcpy(capability->card, DRIVER_CARD, sizeof(capability->card));
 	capability->device_caps = V4L2_CAP_HW_FREQ_SEEK | V4L2_CAP_READWRITE |
@@ -228,25 +228,27 @@ static void rtc6226_i2c_interrupt_handler(struct rtc6226_device *radio)
 	int retval = 0;
 	unsigned short current_chan;
 
-	FMDBG("%s enter\n", __func__);
+	pr_info("%s enter\n", __func__);
+
+	mutex_lock(&radio->lock);
 
 	/* check Seek/Tune Complete */
 	retval = rtc6226_get_register(radio, STATUS);
 	if (retval < 0) {
-		FMDERR("%s read fail to STATUS\n", __func__);
+		pr_err("%s read fail to STATUS\n", __func__);
 		goto end;
 	}
 
 	if (radio->registers[STATUS] & STATUS_STD) {
-		FMDBG("%s : STATUS=0x%4.4hx\n", __func__,
+		pr_debug("%s : STATUS=0x%4.4hx\n", __func__,
 				radio->registers[STATUS]);
 
 		retval = rtc6226_get_register(radio, RSSI);
 		if (retval < 0) {
-			FMDERR("%s read fail to RSSI\n", __func__);
+			pr_err("%s read fail to RSSI\n", __func__);
 			goto end;
 		}
-		FMDBG("%s : RSSI=0x%4.4hx\n", __func__, radio->registers[RSSI]);
+		pr_debug("%s : RSSI=0x%4.4hx\n", __func__, radio->registers[RSSI]);
 			/* stop seeking : clear STD*/
 		radio->registers[SEEKCFG1] &= ~SEEKCFG1_CSR0_SEEK;
 		retval = rtc6226_set_register(radio, SEEKCFG1);
@@ -257,28 +259,26 @@ static void rtc6226_i2c_interrupt_handler(struct rtc6226_device *radio)
 		if (retval < 0)
 			radio->registers[CHANNEL] = current_chan;
 		rtc6226_reset_rds_data(radio);
-		FMDBG("%s clear Seek/Tune bit\n", __func__);
+		pr_debug("%s clear Seek/Tune bit\n", __func__);
 		if (radio->seek_tune_status == SEEK_PENDING) {
-			/* Enable the RDS as it was disabled before seek */
-			rtc6226_rds_on(radio);
-			FMDBG("posting RTC6226_EVT_SEEK_COMPLETE event\n");
+			pr_debug("posting RTC6226_EVT_SEEK_COMPLETE event\n");
 			rtc6226_q_event(radio, RTC6226_EVT_SEEK_COMPLETE);
 			/* post tune comp evt since seek results in a tune.*/
-			FMDBG("posting RICHWAVE_EVT_TUNE_SUCC event\n");
+			pr_debug("posting RICHWAVE_EVT_TUNE_SUCC event\n");
 			rtc6226_q_event(radio, RTC6226_EVT_TUNE_SUCC);
 			radio->seek_tune_status = NO_SEEK_TUNE_PENDING;
 		} else if (radio->seek_tune_status == TUNE_PENDING) {
-			FMDBG("posting RICHWAVE_EVT_TUNE_SUCC event\n");
+			pr_debug("posting RICHWAVE_EVT_TUNE_SUCC event\n");
 			rtc6226_q_event(radio, RTC6226_EVT_TUNE_SUCC);
 			radio->seek_tune_status = NO_SEEK_TUNE_PENDING;
 		} else if (radio->seek_tune_status == SCAN_PENDING) {
 			/* when scan is pending and STC int is set, signal
 			 * so that scan can proceed
 			 */
-			FMDBG("In %s, signalling scan thread\n", __func__);
+			pr_debug("In %s, signalling scan thread\n", __func__);
 			complete(&radio->completion);
 		}
-		FMDBG("%s Seek/Tune done\n", __func__);
+		pr_debug("%s Seek/Tune done\n", __func__);
 	} else {
 		/* Check RDS data after tune/seek interrupt finished
 		 * Update RDS registers
@@ -291,18 +291,20 @@ static void rtc6226_i2c_interrupt_handler(struct rtc6226_device *radio)
 		/* get rds blocks */
 		if ((radio->registers[STATUS] & STATUS_RDS_RDY) == 0) {
 			/* No RDS group ready, better luck next time */
-			FMDERR("%s No RDS group ready\n", __func__);
+			pr_err("%s No RDS group ready\n", __func__);
 			goto end;
 		} else {
 			/* avoid RDS interrupt lock disable_irq*/
 			if ((radio->registers[SYSCFG] &
 						SYSCFG_CSR0_RDS_EN) != 0) {
+				pr_debug("%s start rds handler\n", __func__);
 				schedule_work(&radio->rds_worker);
 			}
 		}
 	}
 end:
-	FMDBG("%s exit :%d\n", __func__, retval);
+	pr_info("%s exit :%d\n", __func__, retval);
+	mutex_unlock(&radio->lock);
 }
 
 static irqreturn_t rtc6226_isr(int irq, void *dev_id)
@@ -355,7 +357,7 @@ int rtc6226_enable_irq(struct rtc6226_device *radio)
 
 	retval = gpio_direction_input(radio->int_gpio);
 	if (retval) {
-		FMDERR("%s unable to set the gpio %d direction(%d)\n",
+		pr_err("%s unable to set the gpio %d direction(%d)\n",
 				__func__, radio->int_gpio, retval);
 		return retval;
 	}
@@ -363,25 +365,25 @@ int rtc6226_enable_irq(struct rtc6226_device *radio)
 	irq = radio->irq;
 
 	if (radio->irq < 0) {
-		FMDERR("%s: gpio_to_irq returned %d\n", __func__, radio->irq);
+		pr_err("%s: gpio_to_irq returned %d\n", __func__, radio->irq);
 		goto open_err_req_irq;
 	}
 
-	FMDBG("%s irq number is = %d\n", __func__, radio->irq);
+	pr_debug("%s irq number is = %d\n", __func__, radio->irq);
 
 	retval = request_any_context_irq(radio->irq, rtc6226_isr,
 			IRQF_TRIGGER_FALLING, DRIVER_NAME, radio);
 
 	if (retval < 0) {
-		FMDERR("%s Couldn't acquire FM gpio %d, retval:%d\n",
+		pr_err("%s Couldn't acquire FM gpio %d, retval:%d\n",
 			 __func__, radio->irq, retval);
 		goto open_err_req_irq;
 	} else {
-		FMDBG("%s FM GPIO %d registered\n", __func__, radio->irq);
+		pr_debug("%s FM GPIO %d registered\n", __func__, radio->irq);
 	}
 	retval = enable_irq_wake(irq);
 	if (retval < 0) {
-		FMDERR("Could not wake FM interrupt\n");
+		pr_err("Could not wake FM interrupt\n");
 		free_irq(irq, radio);
 	}
 	return retval;
@@ -399,21 +401,21 @@ static int rtc6226_fm_vio_reg_cfg(struct rtc6226_device *radio, bool on)
 
 	vreg = radio->vioreg;
 	if (!vreg) {
-		FMDERR("In %s, vio reg is NULL\n", __func__);
+		pr_err("In %s, vio reg is NULL\n", __func__);
 		return rc;
 	}
 	if (on) {
-		FMDBG("vreg is : %s\n", vreg->name);
+		pr_debug("vreg is : %s\n", vreg->name);
 		rc = regulator_set_voltage(vreg->reg,
 					vreg->low_vol_level,
 					vreg->high_vol_level);
 		if (rc < 0) {
-			FMDERR("set_vol(%s) fail %d\n", vreg->name, rc);
+			pr_err("set_vol(%s) fail %d\n", vreg->name, rc);
 			return rc;
 		}
 		rc = regulator_enable(vreg->reg);
 		if (rc < 0) {
-			FMDERR("reg enable(%s) failed.rc=%d\n", vreg->name, rc);
+			pr_err("reg enable(%s) failed.rc=%d\n", vreg->name, rc);
 				regulator_set_voltage(vreg->reg,
 						0,
 						vreg->high_vol_level);
@@ -424,7 +426,7 @@ static int rtc6226_fm_vio_reg_cfg(struct rtc6226_device *radio, bool on)
 	} else {
 		rc = regulator_disable(vreg->reg);
 		if (rc < 0) {
-			FMDERR("reg disable(%s) fail rc=%d\n", vreg->name, rc);
+			pr_err("reg disable(%s) fail rc=%d\n", vreg->name, rc);
 			return rc;
 		}
 		vreg->is_enabled = false;
@@ -434,7 +436,7 @@ static int rtc6226_fm_vio_reg_cfg(struct rtc6226_device *radio, bool on)
 					0,
 					vreg->high_vol_level);
 		if (rc < 0) {
-			FMDERR("set_vol(%s) fail %d\n", vreg->name, rc);
+			pr_err("set_vol(%s) fail %d\n", vreg->name, rc);
 			return rc;
 		}
 	}
@@ -448,17 +450,17 @@ static int rtc6226_fm_vdd_reg_cfg(struct rtc6226_device *radio, bool on)
 
 	vreg = radio->vddreg;
 	if (!vreg) {
-		FMDERR("In %s, vdd reg is NULL\n", __func__);
+		pr_err("In %s, vdd reg is NULL\n", __func__);
 		return rc;
 	}
 
 	if (on) {
-		FMDBG("vreg is : %s\n", vreg->name);
+		pr_debug("vreg is : %s\n", vreg->name);
 		rc = regulator_set_voltage(vreg->reg,
 					vreg->low_vol_level,
 					vreg->high_vol_level);
 		if (rc < 0) {
-			FMDERR("set_vol(%s) fail %d\n", vreg->name, rc);
+			pr_err("set_vol(%s) fail %d\n", vreg->name, rc);
 			return rc;
 		}
 		if (vreg->vdd_load) {
@@ -472,7 +474,7 @@ static int rtc6226_fm_vdd_reg_cfg(struct rtc6226_device *radio, bool on)
 
 		rc = regulator_enable(vreg->reg);
 		if (rc < 0) {
-			FMDERR("reg enable(%s) failed.rc=%d\n", vreg->name, rc);
+			pr_err("reg enable(%s) failed.rc=%d\n", vreg->name, rc);
 			regulator_set_voltage(vreg->reg,
 					0,
 					vreg->high_vol_level);
@@ -482,7 +484,7 @@ static int rtc6226_fm_vdd_reg_cfg(struct rtc6226_device *radio, bool on)
 	} else {
 		rc = regulator_disable(vreg->reg);
 		if (rc < 0) {
-			FMDERR("reg disable(%s) fail. rc=%d\n", vreg->name, rc);
+			pr_err("reg disable(%s) fail. rc=%d\n", vreg->name, rc);
 			return rc;
 		}
 		vreg->is_enabled = false;
@@ -492,7 +494,7 @@ static int rtc6226_fm_vdd_reg_cfg(struct rtc6226_device *radio, bool on)
 					0,
 					vreg->high_vol_level);
 		if (rc < 0) {
-			FMDERR("set_vol(%s) fail %d\n", vreg->name, rc);
+			pr_err("set_vol(%s) fail %d\n", vreg->name, rc);
 			return rc;
 		}
 		if (vreg->vdd_load) {
@@ -515,12 +517,12 @@ static int rtc6226_fm_power_cfg(struct rtc6226_device *radio, bool powerflag)
 		/* Turn ON sequence */
 		rc = rtc6226_fm_vdd_reg_cfg(radio, powerflag);
 		if (rc < 0) {
-			FMDERR("In %s, vdd reg cfg failed %x\n", __func__, rc);
+			pr_err("In %s, vdd reg cfg failed %x\n", __func__, rc);
 			return rc;
 		}
 		rc = rtc6226_fm_vio_reg_cfg(radio, powerflag);
 		if (rc < 0) {
-			FMDERR("In %s, vio reg cfg failed %x\n", __func__, rc);
+			pr_err("In %s, vio reg cfg failed %x\n", __func__, rc);
 			rtc6226_fm_vdd_reg_cfg(radio, false);
 			return rc;
 		}
@@ -528,10 +530,10 @@ static int rtc6226_fm_power_cfg(struct rtc6226_device *radio, bool powerflag)
 		/* Turn OFF sequence */
 		rc = rtc6226_fm_vdd_reg_cfg(radio, powerflag);
 		if (rc < 0)
-			FMDERR("In %s, vdd reg cfg failed %x\n", __func__, rc);
+			pr_err("In %s, vdd reg cfg failed %x\n", __func__, rc);
 		rc = rtc6226_fm_vio_reg_cfg(radio, powerflag);
 		if (rc < 0)
-			FMDERR("In %s, vio reg cfg failed %x\n", __func__, rc);
+			pr_err("In %s, vio reg cfg failed %x\n", __func__, rc);
 	}
 	return rc;
 }
@@ -543,9 +545,9 @@ int rtc6226_fops_open(struct file *file)
 	struct rtc6226_device *radio = video_drvdata(file);
 	int retval;
 
-	FMDBG("%s enter user num = %d\n", __func__, radio->users);
+	pr_debug("%s enter user num = %d\n", __func__, atomic_read(&radio->users));
 	if (atomic_inc_return(&radio->users) != 1) {
-		FMDERR("Device already in use. Try again later\n");
+		pr_err("Device already in use. Try again later\n");
 		atomic_dec(&radio->users);
 		return -EBUSY;
 	}
@@ -557,7 +559,7 @@ int rtc6226_fops_open(struct file *file)
 	/* Power up  Supply voltage to VDD and VIO */
 	retval = rtc6226_fm_power_cfg(radio, TURNING_ON);
 	if (retval) {
-		FMDERR("%s: failed to supply voltage\n", __func__);
+		pr_err("%s: failed to supply voltage\n", __func__);
 		goto open_err_setup;
 	}
 
@@ -565,7 +567,7 @@ int rtc6226_fops_open(struct file *file)
 	/* Wait for the value to take effect on gpio. */
 	msleep(100);
 	if (retval) {
-		FMDERR("%s:enable irq failed\n", __func__);
+		pr_err("%s:enable irq failed\n", __func__);
 		goto open_err_req_irq;
 	}
 	return retval;
@@ -585,7 +587,8 @@ int rtc6226_fops_release(struct file *file)
 	struct rtc6226_device *radio = video_drvdata(file);
 	int retval = 0;
 
-	FMDBG("%s : Exit\n", __func__);
+	pr_debug("%s : Exit\n", __func__);
+	mutex_lock(&radio->lock);
 	if (radio->mode != FM_OFF) {
 		rtc6226_power_down(radio);
 		radio->mode = FM_OFF;
@@ -594,7 +597,9 @@ int rtc6226_fops_release(struct file *file)
 	atomic_dec(&radio->users);
 	retval = rtc6226_fm_power_cfg(radio, TURNING_OFF);
 	if (retval < 0)
-		FMDERR("%s: failed to apply voltage\n", __func__);
+		pr_err("%s: failed to apply voltage\n", __func__);
+
+	mutex_unlock(&radio->lock);
 	return retval;
 }
 
@@ -606,21 +611,21 @@ static int rtc6226_parse_dt(struct device *dev,
 
 	radio->int_gpio = of_get_named_gpio(np, "fmint-gpio", 0);
 	if (radio->int_gpio < 0) {
-		FMDERR("%s int-gpio not provided in device tree\n", __func__);
+		pr_err("%s int-gpio not provided in device tree\n", __func__);
 		rc = radio->int_gpio;
 		goto err_int_gpio;
 	}
 
 	rc = gpio_request(radio->int_gpio, "fm_int");
 	if (rc) {
-		FMDERR("%s unable to request gpio %d (%d)\n", __func__,
+		pr_err("%s unable to request gpio %d (%d)\n", __func__,
 						radio->int_gpio, rc);
 		goto err_int_gpio;
 	}
 
-	rc = gpio_direction_output(radio->int_gpio, 0);
+	rc = gpio_direction_input(radio->int_gpio);
 	if (rc) {
-		FMDERR("%s unable to set the gpio %d direction(%d)\n",
+		pr_err("%s unable to set the gpio %d direction(%d)\n",
 		__func__, radio->int_gpio, rc);
 		goto err_int_gpio;
 	}
@@ -641,7 +646,7 @@ static int rtc6226_pinctrl_init(struct rtc6226_device *radio)
 
 	radio->fm_pinctrl = devm_pinctrl_get(&radio->client->dev);
 	if (IS_ERR_OR_NULL(radio->fm_pinctrl)) {
-		FMDERR("%s: target does not use pinctrl\n", __func__);
+		pr_err("%s: target does not use pinctrl\n", __func__);
 		retval = PTR_ERR(radio->fm_pinctrl);
 		return retval;
 	}
@@ -650,7 +655,7 @@ static int rtc6226_pinctrl_init(struct rtc6226_device *radio)
 			pinctrl_lookup_state(radio->fm_pinctrl,
 						"pmx_fm_active");
 	if (IS_ERR_OR_NULL(radio->gpio_state_active)) {
-		FMDERR("%s: cannot get FM active state\n", __func__);
+		pr_err("%s: cannot get FM active state\n", __func__);
 		retval = PTR_ERR(radio->gpio_state_active);
 		goto err_active_state;
 	}
@@ -659,7 +664,7 @@ static int rtc6226_pinctrl_init(struct rtc6226_device *radio)
 				pinctrl_lookup_state(radio->fm_pinctrl,
 							"pmx_fm_suspend");
 	if (IS_ERR_OR_NULL(radio->gpio_state_suspend)) {
-		FMDERR("%s: cannot get FM suspend state\n", __func__);
+		pr_err("%s: cannot get FM suspend state\n", __func__);
 		retval = PTR_ERR(radio->gpio_state_suspend);
 		goto err_suspend_state;
 	}
@@ -684,7 +689,7 @@ static int rtc6226_dt_parse_vreg_info(struct device *dev,
 
 	ret = of_property_read_u32_array(np, vreg_name, vol_suply, 2);
 	if (ret < 0) {
-		FMDERR("Invalid property name\n");
+		pr_err("Invalid property name\n");
 		ret =  -EINVAL;
 	} else {
 		vreg->low_vol_level = vol_suply[0];
@@ -711,7 +716,7 @@ static int rtc6226_i2c_probe(struct i2c_client *client,
 	/* struct v4l2_ctrl *ctrl; */
 	/* need to add description "irq-fm" in dts */
 
-	FMDBG("%s enter\n", __func__);
+	pr_debug("%s enter\n", __func__);
 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C)) {
 		retval = -ENODEV;
 		return retval;
@@ -725,7 +730,7 @@ static int rtc6226_i2c_probe(struct i2c_client *client,
 	viovreg = regulator_get(&client->dev, "vio");
 	if (IS_ERR(viovreg)) {
 		retval = PTR_ERR(viovreg);
-		FMDERR("%s: regulator_get(vio) failed. retval=%d\n",
+		pr_err("%s: regulator_get(vio) failed. retval=%d\n",
 			__func__, retval);
 		return retval;
 	}
@@ -733,7 +738,7 @@ static int rtc6226_i2c_probe(struct i2c_client *client,
 	vddvreg = regulator_get(&client->dev, "vdd");
 	if (IS_ERR(vddvreg)) {
 		retval = PTR_ERR(vddvreg);
-		FMDERR("%s: regulator_get(vdd) failed. retval=%d\n",
+		pr_err("%s: regulator_get(vdd) failed. retval=%d\n",
 			__func__, retval);
 		regulator_put(viovreg);
 		return retval;
@@ -751,11 +756,11 @@ static int rtc6226_i2c_probe(struct i2c_client *client,
 	v4l2_dev = &radio->v4l2_dev;
 	retval = v4l2_device_register(&client->dev, v4l2_dev);
 	if (retval < 0) {
-		FMDERR("%s couldn't register v4l2_device\n", __func__);
+		pr_err("%s couldn't register v4l2_device\n", __func__);
 		goto err_vreg;
 	}
 
-	FMDBG("v4l2_device_register successfully\n");
+	pr_debug("v4l2_device_register successfully\n");
 	hdl = &radio->ctrl_handler;
 
 	/* initialize the device count */
@@ -766,7 +771,7 @@ static int rtc6226_i2c_probe(struct i2c_client *client,
 
 	retval = rtc6226_parse_dt(&client->dev, radio);
 	if (retval) {
-		FMDERR("%s: Parsing DT failed(%d)\n", __func__, retval);
+		pr_err("%s: Parsing DT failed(%d)\n", __func__, retval);
 		goto err_v4l2;
 	}
 
@@ -774,7 +779,7 @@ static int rtc6226_i2c_probe(struct i2c_client *client,
 				sizeof(struct fm_power_vreg_data),
 				GFP_KERNEL);
 	if (!radio->vddreg) {
-		FMDERR("%s: allocating memory for vdd vreg failed\n",
+		pr_err("%s: allocating memory for vdd vreg failed\n",
 							__func__);
 		retval = -ENOMEM;
 		goto err_v4l2;
@@ -790,7 +795,7 @@ static int rtc6226_i2c_probe(struct i2c_client *client,
 	retval = rtc6226_dt_parse_vreg_info(&client->dev,
 			radio->vddreg, "rtc6226,vdd-supply-voltage");
 	if (retval < 0) {
-		FMDERR("%s: parsing vdd-supply failed\n", __func__);
+		pr_err("%s: parsing vdd-supply failed\n", __func__);
 		goto err_v4l2;
 	}
 
@@ -798,7 +803,7 @@ static int rtc6226_i2c_probe(struct i2c_client *client,
 				sizeof(struct fm_power_vreg_data),
 				GFP_KERNEL);
 	if (!radio->vioreg) {
-		FMDERR("%s: allocating memory for vio vreg failed\n",
+		pr_err("%s: allocating memory for vio vreg failed\n",
 							__func__);
 		retval = -ENOMEM;
 		goto err_v4l2;
@@ -809,19 +814,19 @@ static int rtc6226_i2c_probe(struct i2c_client *client,
 	retval = rtc6226_dt_parse_vreg_info(&client->dev,
 			radio->vioreg, "rtc6226,vio-supply-voltage");
 	if (retval < 0) {
-		FMDERR("%s: parsing vio-supply failed\n", __func__);
+		pr_err("%s: parsing vio-supply failed\n", __func__);
 		goto err_v4l2;
 	}
 	/* Initialize pin control*/
 	retval = rtc6226_pinctrl_init(radio);
 	if (retval) {
-		FMDERR("%s: rtc6226_pinctrl_init returned %d\n",
+		pr_err("%s: rtc6226_pinctrl_init returned %d\n",
 							__func__, retval);
 		/* if pinctrl is not supported, -EINVAL is returned*/
 		if (retval == -EINVAL)
 			retval = 0;
 	} else {
-		FMDBG("%s rtc6226_pinctrl_init success\n", __func__);
+		pr_debug("%s rtc6226_pinctrl_init success\n", __func__);
 	}
 
 	memcpy(&radio->videodev, &rtc6226_viddev_template,
@@ -829,8 +834,7 @@ static int rtc6226_i2c_probe(struct i2c_client *client,
 
 	radio->videodev.v4l2_dev = v4l2_dev;
 	radio->videodev.ioctl_ops = &rtc6226_ioctl_ops;
-	radio->videodev.device_caps = V4L2_CAP_HW_FREQ_SEEK | V4L2_CAP_READWRITE
-		| V4L2_CAP_TUNER | V4L2_CAP_RADIO | V4L2_CAP_RDS_CAPTURE;
+	radio->videodev.device_caps = V4L2_CAP_TUNER | V4L2_CAP_RADIO;
 	video_set_drvdata(&radio->videodev, radio);
 
 	/* rds buffer allocation */
@@ -848,7 +852,7 @@ static int rtc6226_i2c_probe(struct i2c_client *client,
 				STD_BUF_SIZE, GFP_KERNEL);
 
 		if (kfifo_alloc_rc != 0) {
-			FMDERR("%s: failed allocating buffers %d\n",
+			pr_err("%s: failed allocating buffers %d\n",
 					__func__, kfifo_alloc_rc);
 			retval = -ENOMEM;
 			goto err_rds;
@@ -893,7 +897,7 @@ static int rtc6226_i2c_probe(struct i2c_client *client,
 	}
 
 	i2c_set_clientdata(client, radio);		/* move from below */
-	FMDBG("%s exit\n", __func__);
+	pr_debug("%s exit\n", __func__);
 	return 0;
 
 err_all:
@@ -905,7 +909,7 @@ err_wqueue:
 err_rds:
 	kfree(radio->buffer);
 err:
-	video_device_release_empty(&radio->videodev);
+	video_device_release(&radio->videodev);
 err_v4l2:
 	v4l2_device_unregister(v4l2_dev);
 err_vreg:
@@ -934,13 +938,12 @@ static int rtc6226_i2c_remove(struct i2c_client *client)
 
 	free_irq(client->irq, radio);
 	kfree(radio->buffer);
+	video_device_release(&radio->videodev);
 	v4l2_ctrl_handler_free(&radio->ctrl_handler);
-	if (video_is_registered(&radio->videodev))
-		video_unregister_device(&radio->videodev);
-	video_device_release_empty(&radio->videodev);
+	video_unregister_device(&radio->videodev);
 	v4l2_device_unregister(&radio->v4l2_dev);
 	kfree(radio);
-	FMDBG("%s exit\n", __func__);
+	pr_debug("%s exit\n", __func__);
 
 	return 0;
 }
@@ -954,7 +957,7 @@ static int rtc6226_i2c_suspend(struct device *dev)
 	struct i2c_client *client = to_i2c_client(dev);
 	struct rtc6226_device *radio = i2c_get_clientdata(client);
 
-	FMDBG("%s %d\n", __func__, radio->client->addr);
+	pr_debug("%s %d\n", __func__, radio->client->addr);
 
 	return 0;
 }
@@ -968,7 +971,7 @@ static int rtc6226_i2c_resume(struct device *dev)
 	struct i2c_client *client = to_i2c_client(dev);
 	struct rtc6226_device *radio = i2c_get_clientdata(client);
 
-	FMDBG("%s %d\n", __func__, radio->client->addr);
+	pr_debug("%s %d\n", __func__, radio->client->addr);
 
 	return 0;
 }

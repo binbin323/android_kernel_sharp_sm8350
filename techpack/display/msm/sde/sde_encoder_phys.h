@@ -339,6 +339,9 @@ struct sde_encoder_phys {
 	int vfp_cached;
 	enum frame_trigger_mode_type frame_trigger_mode;
 	bool recovered;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00040 */
+	int fpslow_count;
+#endif /* CONFIG_SHARP_DISPLAY */
 };
 
 static inline int sde_encoder_phys_inc_pending(struct sde_encoder_phys *phys)

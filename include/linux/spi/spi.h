@@ -860,6 +860,10 @@ struct spi_transfer {
 	u16		word_delay;
 
 	u32		effective_speed_hz;
+#if defined( CONFIG_SHARP_SPI_DEASSERT_WAIT )
+#define SHARP_DEASSERT_WAIT_CLK_MAX	63
+	u16		deassert_wait;	/* The de-assertion wait time (us) */
+#endif	/* defined( CONFIG_SPI_DEASSERT_WAIT_SH ) */
 
 	struct list_head transfer_list;
 };

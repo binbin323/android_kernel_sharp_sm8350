@@ -271,6 +271,9 @@ static inline struct drm_printer drm_debug_printer(const char *prefix)
 #define DRM_UT_STATE		0x40
 #define DRM_UT_LEASE		0x80
 #define DRM_UT_DP		0x100
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00005 */
+#define DRM_UT_DSI		0x200
+#endif /* CONFIG_SHARP_DISPLAY */
 
 __printf(3, 4)
 void drm_dev_printk(const struct device *dev, const char *level,
@@ -387,6 +390,12 @@ void drm_err(const char *format, ...);
 	drm_dev_dbg(dev, DRM_UT_DP, fmt, ## __VA_ARGS__)
 #define DRM_DEBUG_DP(fmt, ...)						\
 	drm_dbg(DRM_UT_DP, fmt, ## __VA_ARGS__)
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00005 */
+#define	DRM_DEV_DEBUG_DSI(dev, fmt, ...)				\
+	drm_dev_dbg(dev, DRM_UT_DSI, fmt, ## __VA_ARGS__)
+#define DRM_DEBUG_DSI(fmt, ...)						\
+	drm_dbg(DRM_UT_DSI, fmt, ## __VA_ARGS__)
+#endif /* CONFIG_SHARP_DISPLAY */
 
 #define _DRM_DEV_DEFINE_DEBUG_RATELIMITED(dev, category, fmt, ...)	\
 ({									\

@@ -6230,6 +6230,8 @@ static int sysfs_slab_alias(struct kmem_cache *s, const char *name)
 	return 0;
 }
 
+/* SH_BSP_CUST Add Start */
+#ifdef CONFIG_SLUB_DEBUG
 #ifdef CONFIG_QCOM_MINIDUMP_PANIC_DUMP
 static ssize_t slab_owner_filter_write(struct file *file,
 					  const char __user *ubuf,
@@ -6311,7 +6313,9 @@ static const struct file_operations proc_slab_owner_handle_ops = {
 	.write	= slab_owner_handle_write,
 	.read	= slab_owner_handle_read,
 };
-#endif
+#endif /* CONFIG_QCOM_MINIDUMP_PANIC_DUMP */
+#endif /* CONFIG_SLUB_DEBUG */
+/* SH_BSP_CUST Add End */
 
 static int __init slab_sysfs_init(void)
 {
@@ -6356,6 +6360,8 @@ static int __init slab_sysfs_init(void)
 		kfree(al);
 	}
 
+/* SH_BSP_CUST Add Start */
+#ifdef CONFIG_SLUB_DEBUG
 #ifdef CONFIG_QCOM_MINIDUMP_PANIC_DUMP
 	if (slub_debug) {
 		int i;
@@ -6370,7 +6376,9 @@ static int __init slab_sysfs_init(void)
 				set_bit(i, &slab_owner_filter);
 		}
 	}
-#endif
+#endif /* CONFIG_QCOM_MINIDUMP_PANIC_DUMP */
+#endif /* CONFIG_SLUB_DEBUG */
+/* SH_BSP_CUST Add End */
 	mutex_unlock(&slab_mutex);
 	resiliency_test();
 	return 0;

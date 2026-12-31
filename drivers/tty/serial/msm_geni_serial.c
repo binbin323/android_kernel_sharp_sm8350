@@ -28,6 +28,8 @@
 #include <uapi/linux/msm_geni_serial.h>
 #include <soc/qcom/boot_stats.h>
 
+#include "sh_uart_util.h"
+
 /* UART specific GENI registers */
 #define SE_UART_LOOPBACK_CFG		(0x22C)
 #define SE_GENI_CFG_REG80		(0x240)
@@ -146,6 +148,13 @@
 #define POLL_ITERATIONS		1000
 
 #define IPC_LOG_MSG(ctx, x...) ipc_log_string(ctx, x)
+
+#if defined(CONFIG_SHARP_SERIAL_EXPAND_DEBUG_FUNCTION)
+int sh_debug_uart = SH_LOG_NONE;
+module_param_named(sh_debug_uart, sh_debug_uart,
+		   int, S_IRUGO | S_IWUSR | S_IWGRP);
+#endif	/* defined(CONFIG_SHARP_SERIAL_EXPAND_DEBUG_FUNCTION) */
+
 #define DMA_RX_BUF_SIZE		(2048)
 #define UART_CONSOLE_RX_WM	(2)
 
@@ -629,6 +638,8 @@ static int msm_geni_serial_ioctl(struct uart_port *uport, unsigned int cmd,
 	if (port->pm_auto_suspend_disable)
 		return ret;
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "start\n");
+
 	switch (cmd) {
 	case TIOCPMGET:
 	case MSM_GENI_SERIAL_TIOCPMGET: {
@@ -657,6 +668,8 @@ static int msm_geni_serial_ioctl(struct uart_port *uport, unsigned int cmd,
 	default:
 		break;
 	}
+
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "end\n");
 	return ret;
 }
 
@@ -665,10 +678,13 @@ static void msm_geni_serial_break_ctl(struct uart_port *uport, int ctl)
 	struct msm_geni_serial_port *port = GET_DEV_PORT(uport);
 	int ret = 0;
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "start\n");
+
 	if (!uart_console(uport) && device_pending_suspend(uport)) {
 		IPC_LOG_MSG(port->ipc_log_misc,
 				"%s.Device is suspended, %s\n",
 				__func__, current->comm);
+		SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "fail: suspended end\n");
 		return;
 	}
 
@@ -685,6 +701,8 @@ static void msm_geni_serial_break_ctl(struct uart_port *uport, int ctl)
 	}
 	/* Ensure break start/stop command is setup before returning.*/
 	mb();
+
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "end\n");
 }
 
 static unsigned int msm_geni_cons_get_mctrl(struct uart_port *uport)
@@ -698,10 +716,13 @@ static unsigned int msm_geni_serial_get_mctrl(struct uart_port *uport)
 	unsigned int mctrl = TIOCM_DSR | TIOCM_CAR;
 	struct msm_geni_serial_port *port = GET_DEV_PORT(uport);
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "start\n");
+
 	if (!uart_console(uport) && device_pending_suspend(uport)) {
 		IPC_LOG_MSG(port->ipc_log_misc,
 				"%s.Device is suspended, %s\n",
 				__func__, current->comm);
+		SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "fail: suspended end\n");
 		return TIOCM_DSR | TIOCM_CAR | TIOCM_CTS;
 	}
 
@@ -713,6 +734,7 @@ static unsigned int msm_geni_serial_get_mctrl(struct uart_port *uport)
 
 	IPC_LOG_MSG(port->ipc_log_misc, "%s: geni_ios:0x%x, mctrl:0x%x\n",
 			__func__, geni_ios, mctrl);
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "end(%d)\n",mctrl);
 	return mctrl;
 }
 
@@ -727,10 +749,13 @@ static void msm_geni_serial_set_mctrl(struct uart_port *uport,
 	u32 uart_manual_rfr = 0;
 	struct msm_geni_serial_port *port = GET_DEV_PORT(uport);
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "start\n");
+
 	if (device_pending_suspend(uport)) {
 		IPC_LOG_MSG(port->ipc_log_misc,
 			"%s.Device is suspended, %s: mctrl=0x%x\n",
 			 __func__, current->comm, mctrl);
+		SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "fail: suspended end\n");
 		return;
 	}
 	if (!(mctrl & TIOCM_RTS)) {
@@ -747,6 +772,7 @@ static void msm_geni_serial_set_mctrl(struct uart_port *uport,
 			"%s:%s, mctrl=0x%x, manual_rfr=0x%x, flow=%s\n",
 			__func__, current->comm, mctrl, uart_manual_rfr,
 			(port->manual_flow ? "OFF" : "ON"));
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "end\n");
 }
 
 static const char *msm_geni_serial_get_type(struct uart_port *uport)
@@ -778,6 +804,8 @@ static int msm_geni_serial_power_on(struct uart_port *uport)
 	int ret = 0;
 	struct msm_geni_serial_port *port = GET_DEV_PORT(uport);
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_M, uport->dev, "start\n");
+
 	if (!pm_runtime_enabled(uport->dev)) {
 		if (pm_runtime_status_suspended(uport->dev)) {
 			struct uart_state *state = uport->state;
@@ -807,9 +835,11 @@ static int msm_geni_serial_power_on(struct uart_port *uport)
 			WARN_ON_ONCE(1);
 			pm_runtime_put_noidle(uport->dev);
 			pm_runtime_set_suspended(uport->dev);
+			SH_UARTLOG_DEBUG(SH_LOG_TRACE_M, uport->dev, "fail: suspended end(ret:%d)\n", ret);
 			return ret;
 		}
 	}
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_M, uport->dev, "No problem(end)\n");
 	return 0;
 }
 
@@ -887,6 +917,8 @@ static void msm_geni_serial_poll_tx_done(struct uart_port *uport)
 	int done = 0;
 	unsigned int irq_clear = 0;
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "start\n");
+
 	done = msm_geni_serial_poll_bit(uport, SE_GENI_M_IRQ_STATUS,
 						M_CMD_DONE_EN, true);
 	if (!done) {
@@ -907,6 +939,9 @@ static void msm_geni_serial_poll_tx_done(struct uart_port *uport)
 	}
 	irq_clear = geni_read_reg_nolog(uport->membase, SE_GENI_M_IRQ_STATUS);
 	geni_write_reg_nolog(irq_clear, uport->membase, SE_GENI_M_IRQ_CLEAR);
+
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "end\n");
+
 }
 
 #ifdef CONFIG_CONSOLE_POLL
@@ -916,9 +951,13 @@ static int msm_geni_serial_get_char(struct uart_port *uport)
 	unsigned int m_irq_status;
 	unsigned int s_irq_status;
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "start\n");
+
 	if (!(msm_geni_serial_poll_bit(uport, SE_GENI_M_IRQ_STATUS,
-			M_SEC_IRQ_EN, true)))
+			M_SEC_IRQ_EN, true))) {
+		SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "fail: IRQ end(%d)\n", -ENXIO);
 		return -ENXIO;
+	}
 
 	m_irq_status = geni_read_reg_nolog(uport->membase,
 						SE_GENI_M_IRQ_STATUS);
@@ -930,8 +969,10 @@ static int msm_geni_serial_get_char(struct uart_port *uport)
 						SE_GENI_S_IRQ_CLEAR);
 
 	if (!(msm_geni_serial_poll_bit(uport, SE_GENI_RX_FIFO_STATUS,
-			RX_FIFO_WC_MSK, true)))
+			RX_FIFO_WC_MSK, true))) {
+		SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "fail: RX end(%d)\n", -ENXIO);
 		return -ENXIO;
+	}
 
 	/*
 	 * Read the Rx FIFO only after clearing the interrupt registers and
@@ -940,6 +981,8 @@ static int msm_geni_serial_get_char(struct uart_port *uport)
 	mb();
 	rx_fifo = geni_read_reg_nolog(uport->membase, SE_GENI_RX_FIFOn);
 	rx_fifo &= 0xFF;
+
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "end (%d)\n", rx_fifo);
 	return rx_fifo;
 }
 
@@ -948,6 +991,8 @@ static void msm_geni_serial_poll_put_char(struct uart_port *uport,
 {
 	int b = (int) c;
 	struct msm_geni_serial_port *port = GET_DEV_PORT(uport);
+
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "start\n");
 
 	geni_write_reg_nolog(port->tx_wm, uport->membase,
 					SE_GENI_TX_WATERMARK_REG);
@@ -965,6 +1010,8 @@ static void msm_geni_serial_poll_put_char(struct uart_port *uport,
 	msm_serial_try_disable_interrupts(uport);
 	msm_geni_serial_poll_tx_done(uport);
 	msm_geni_serial_enable_interrupts(uport);
+
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "end\n");
 }
 #endif
 
@@ -990,6 +1037,8 @@ __msm_geni_serial_console_write(struct uart_port *uport, const char *s,
 	int bytes_to_send = count;
 	int fifo_depth = DEF_FIFO_DEPTH_WORDS;
 	int tx_wm = DEF_TX_WM;
+
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "start\n");
 
 	for (i = 0; i < count; i++) {
 		if (s[i] == '\n')
@@ -1029,6 +1078,8 @@ __msm_geni_serial_console_write(struct uart_port *uport, const char *s,
 	msm_serial_try_disable_interrupts(uport);
 	msm_geni_serial_poll_tx_done(uport);
 	msm_geni_serial_enable_interrupts(uport);
+
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "end\n");
 }
 
 static void msm_geni_serial_console_write(struct console *co, const char *s,
@@ -1130,6 +1181,7 @@ static int handle_rx_console(struct uart_port *uport,
 	unsigned char *rx_char;
 	struct tty_port *tport;
 	struct msm_geni_serial_port *msm_port = GET_DEV_PORT(uport);
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "start\n");
 
 	tport = &uport->state->port;
 	for (i = 0; i < rx_fifo_wc; i++) {
@@ -1155,6 +1207,7 @@ static int handle_rx_console(struct uart_port *uport,
 				tty_insert_flip_char(tport, rx_char[c], flag);
 		}
 	}
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "end\n");
 	return 0;
 }
 #else
@@ -1178,6 +1231,8 @@ static int msm_geni_serial_prep_dma_tx(struct uart_port *uport)
 	bool timeout, is_irq_masked;
 	int ret = 0;
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "start\n");
+
 	xmit_size = uart_circ_chars_pending(xmit);
 	if (xmit_size < WAKEUP_CHARS)
 		uart_write_wakeup(uport);
@@ -1185,8 +1240,10 @@ static int msm_geni_serial_prep_dma_tx(struct uart_port *uport)
 	if (xmit_size > (UART_XMIT_SIZE - xmit->tail))
 		xmit_size = UART_XMIT_SIZE - xmit->tail;
 
-	if (!xmit_size)
+	if (!xmit_size) {
+		SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "fail: prep_DMA_TX end(%d)\n", -EPERM);
 		return -EPERM;
+	}
 
 	dump_ipc(msm_port->ipc_log_tx, "DMA Tx",
 		 (char *)&xmit->buf[xmit->tail], 0, xmit_size);
@@ -1278,6 +1335,7 @@ static int msm_geni_serial_prep_dma_tx(struct uart_port *uport)
 		msm_port->m_cmd = false;
 	}
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "end(ret:%d)\n", ret);
 	return ret;
 }
 
@@ -1289,6 +1347,7 @@ static void msm_geni_serial_start_tx(struct uart_port *uport)
 	unsigned int geni_ios;
 	static unsigned int ios_log_limit;
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "start\n");
 	/* when start_tx is called with UART clocks OFF return. */
 	if (uart_console(uport) && (uport->suspended || atomic_read(&msm_port->is_clock_off))) {
 		IPC_LOG_MSG(msm_port->console_log,
@@ -1299,6 +1358,7 @@ static void msm_geni_serial_start_tx(struct uart_port *uport)
 	if (!uart_console(uport) && !pm_runtime_active(uport->dev)) {
 		IPC_LOG_MSG(msm_port->ipc_log_misc,
 				"%s.Putting in async RPM vote\n", __func__);
+		SH_UARTLOG_ERR(uport->dev, "%s.Device is suspended.\n", __func__);
 		pm_runtime_get(uport->dev);
 		goto exit_start_tx;
 	}
@@ -1326,6 +1386,7 @@ static void msm_geni_serial_start_tx(struct uart_port *uport)
 						SE_GENI_TX_WATERMARK_REG);
 		geni_write_reg_nolog(geni_m_irq_en, uport->membase,
 							SE_GENI_M_IRQ_EN);
+		SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "end(FIFO)\n");
 		/* Geni command setup should complete before returning.*/
 		mb();
 	} else if (msm_port->xfer_mode == SE_DMA) {
@@ -1337,6 +1398,7 @@ static void msm_geni_serial_start_tx(struct uart_port *uport)
 								__func__);
 			goto exit_start_tx;
 		}
+		SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "end(DMA)\n");
 	}
 	return;
 check_flow_ctrl:
@@ -1349,6 +1411,8 @@ check_flow_ctrl:
 exit_start_tx:
 	if (!uart_console(uport))
 		msm_geni_serial_power_off(uport);
+
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "end\n");
 }
 
 static void stop_tx_sequencer(struct uart_port *uport)
@@ -1453,6 +1517,7 @@ static void msm_geni_serial_stop_tx(struct uart_port *uport)
 {
 	struct msm_geni_serial_port *port = GET_DEV_PORT(uport);
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "start\n");
 	if (!uart_console(uport) && device_pending_suspend(uport)) {
 		dev_err(uport->dev, "%s.Device is suspended.\n", __func__);
 		IPC_LOG_MSG(port->ipc_log_misc,
@@ -1460,6 +1525,7 @@ static void msm_geni_serial_stop_tx(struct uart_port *uport)
 		return;
 	}
 	stop_tx_sequencer(uport);
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "end\n");
 }
 
 static void start_rx_sequencer(struct uart_port *uport)
@@ -1468,8 +1534,12 @@ static void start_rx_sequencer(struct uart_port *uport)
 	struct msm_geni_serial_port *port = GET_DEV_PORT(uport);
 	u32 geni_se_param = UART_PARAM_RFR_OPEN;
 
-	if (port->startup_in_progress)
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "start\n");
+
+	if (port->startup_in_progress) {
+		SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "fail: startup end\n");
 		return;
+	}
 
 	geni_status = geni_read_reg_nolog(uport->membase, SE_GENI_STATUS);
 	IPC_LOG_MSG(port->ipc_log_misc, "%s: 0x%x\n",
@@ -1502,6 +1572,7 @@ static void start_rx_sequencer(struct uart_port *uport)
 	geni_status = geni_read_reg_nolog(uport->membase, SE_GENI_STATUS);
 	IPC_LOG_MSG(port->ipc_log_misc, "%s: 0x%x, dma_dbg:0x%x\n", __func__,
 		geni_status, geni_read_reg(uport->membase, SE_DMA_DEBUG_REG0));
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "end\n");
 }
 
 static void msm_geni_serial_start_rx(struct uart_port *uport)
@@ -1562,6 +1633,7 @@ static int stop_rx_sequencer(struct uart_port *uport)
 	u32 dma_rx_status, s_irq_status;
 	int usage_count;
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "start\n");
 	IPC_LOG_MSG(port->ipc_log_misc, "%s\n", __func__);
 
 	geni_status = geni_read_reg_nolog(uport->membase, SE_GENI_STATUS);
@@ -1570,6 +1642,9 @@ static int stop_rx_sequencer(struct uart_port *uport)
 		IPC_LOG_MSG(port->ipc_log_misc,
 			"%s: RX is Inactive, geni_sts: 0x%x\n",
 						__func__, geni_status);
+		SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev,
+			"RX is Inactive, geni_sts: 0x%x\n",
+				geni_status);
 		return 0;
 	}
 
@@ -1708,10 +1783,13 @@ exit_rx_seq:
 		    geni_read_reg(uport->membase, SE_DMA_DEBUG_REG0));
 
 	is_rx_active = geni_status & S_GENI_CMD_ACTIVE;
-	if (is_rx_active)
+	if (is_rx_active) {
+		SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "Rx is busy(end)\n");
 		return -EBUSY;
-	else
+	} else {
+		SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "No problem(end)\n");
 		return 0;
+	}
 }
 
 static void msm_geni_serial_stop_rx(struct uart_port *uport)
@@ -1742,6 +1820,8 @@ static int handle_rx_hs(struct uart_port *uport,
 	int ret;
 	int rx_bytes = 0;
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "start\n");
+
 	rx_bytes = (msm_port->tx_fifo_width * (rx_fifo_wc - 1)) >> 3;
 	rx_bytes += ((rx_last && rx_last_byte_valid) ?
 			rx_last_byte_valid : msm_port->tx_fifo_width >> 3);
@@ -1749,8 +1829,10 @@ static int handle_rx_hs(struct uart_port *uport,
 	tport = &uport->state->port;
 	ioread32_rep((uport->membase + SE_GENI_RX_FIFOn), msm_port->rx_fifo,
 								rx_fifo_wc);
-	if (drop_rx)
+	if (drop_rx) {
+		SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "end(drop_rx)\n");
 		return 0;
+	}
 
 	rx_char = (unsigned char *)msm_port->rx_fifo;
 	ret = tty_insert_flip_string(tport, rx_char, rx_bytes);
@@ -1763,6 +1845,7 @@ static int handle_rx_hs(struct uart_port *uport,
 	tty_flip_buffer_push(tport);
 	dump_ipc(msm_port->ipc_log_rx, "Rx", (char *)msm_port->rx_fifo, 0,
 								rx_bytes);
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "end (ret:%d)\n", ret);
 	return ret;
 }
 
@@ -1776,6 +1859,8 @@ static int msm_geni_serial_handle_rx(struct uart_port *uport, bool drop_rx)
 	struct tty_port *tport;
 	struct msm_geni_serial_port *port = GET_DEV_PORT(uport);
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "start\n");
+
 	tport = &uport->state->port;
 	rx_fifo_status = geni_read_reg_nolog(uport->membase,
 				SE_GENI_RX_FIFO_STATUS);
@@ -1786,6 +1871,7 @@ static int msm_geni_serial_handle_rx(struct uart_port *uport, bool drop_rx)
 	if (rx_fifo_wc)
 		ret = port->handle_rx(uport, rx_fifo_wc, rx_last_byte_valid,
 						rx_last, drop_rx);
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "end (ret:%d)\n", ret);
 	return ret;
 }
 
@@ -1805,6 +1891,7 @@ static int msm_geni_serial_handle_tx(struct uart_port *uport, bool done,
 	int temp_tail = 0;
 	int irq_en;
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "start\n");
 	tx_fifo_status = geni_read_reg_nolog(uport->membase,
 					SE_GENI_TX_FIFO_STATUS);
 
@@ -1880,6 +1967,7 @@ exit_handle_tx:
 
 	if (uart_circ_chars_pending(xmit) < WAKEUP_CHARS)
 		uart_write_wakeup(uport);
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_L, uport->dev, "end\n");
 	return 0;
 }
 
@@ -2185,6 +2273,7 @@ static void msm_geni_serial_handle_isr(struct uart_port *uport,
 	bool s_cmd_done = false;
 	bool m_cmd_done = false;
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_M, uport->dev, "start\n");
 	if (uart_console(uport) && atomic_read(&msm_port->is_clock_off)) {
 		IPC_LOG_MSG(msm_port->console_log,
 			"%s. Console in suspend state\n", __func__);
@@ -2259,6 +2348,9 @@ exit_geni_serial_isr:
 		msm_port->s_cmd_done = true;
 		complete(&msm_port->s_cmd_timeout);
 	}
+
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_M, uport->dev, "end\n");
+
 }
 
 static irqreturn_t msm_geni_serial_isr(int isr, void *dev)
@@ -2266,9 +2358,13 @@ static irqreturn_t msm_geni_serial_isr(int isr, void *dev)
 	struct uart_port *uport = dev;
 	unsigned long flags;
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_M, uport->dev, "start\n");
+
 	spin_lock_irqsave(&uport->lock, flags);
 	msm_geni_serial_handle_isr(uport, &flags, false);
 	spin_unlock_irqrestore(&uport->lock, flags);
+
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_M, uport->dev, "end\n");
 	return IRQ_HANDLED;
 }
 
@@ -2351,6 +2447,7 @@ static void msm_geni_serial_shutdown(struct uart_port *uport)
 	struct msm_geni_serial_port *msm_port = GET_DEV_PORT(uport);
 	int ret;
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "start\n");
 	IPC_LOG_MSG(msm_port->ipc_log_misc, "%s:\n", __func__);
 	/* Stop the console before stopping the current tx */
 	if (uart_console(uport)) {
@@ -2407,6 +2504,7 @@ static void msm_geni_serial_shutdown(struct uart_port *uport)
 		/* Reset UART error to default during port_close() */
 		msm_port->uart_error = UART_ERROR_DEFAULT;
 	}
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "No problem(end)\n");
 	IPC_LOG_MSG(msm_port->ipc_log_misc, "%s: End\n", __func__);
 }
 
@@ -2417,6 +2515,8 @@ static int msm_geni_serial_port_setup(struct uart_port *uport)
 	unsigned long cfg0, cfg1;
 	dma_addr_t dma_address;
 	unsigned int rxstale = STALE_COUNT;
+
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_M, uport->dev, "start\n");
 
 	set_rfr_wm(msm_port);
 	geni_write_reg_nolog(rxstale, uport->membase, SE_UART_RX_STALE_CNT);
@@ -2487,6 +2587,7 @@ static int msm_geni_serial_port_setup(struct uart_port *uport)
 	 */
 	mb();
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_M, uport->dev, "end\n");
 	return 0;
 free_dma:
 	if (msm_port->rx_dma) {
@@ -2495,6 +2596,7 @@ free_dma:
 		msm_port->rx_dma = (dma_addr_t)NULL;
 	}
 exit_portsetup:
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_M, uport->dev, "fail: portsetup end (ret:%d)\n", ret);
 	return ret;
 }
 
@@ -2503,6 +2605,7 @@ static int msm_geni_serial_startup(struct uart_port *uport)
 	int ret = 0;
 	struct msm_geni_serial_port *msm_port = GET_DEV_PORT(uport);
 
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "start\n");
 	IPC_LOG_MSG(msm_port->ipc_log_misc, "%s:\n", __func__);
 
 	msm_port->startup_in_progress = true;
@@ -2565,6 +2668,7 @@ exit_startup:
 		msm_geni_serial_power_off(&msm_port->uport);
 	msm_port->startup_in_progress = false;
 	IPC_LOG_MSG(msm_port->ipc_log_misc, "%s: ret:%d\n", __func__, ret);
+	SH_UARTLOG_DEBUG(SH_LOG_TRACE_H, uport->dev, "end (ret:%d)\n", ret);
 
 	return ret;
 }
@@ -2900,6 +3004,8 @@ static int msm_geni_console_setup(struct console *co, char *options)
 
 	if (options)
 		uart_parse_options(options, &baud, &parity, &bits, &flow);
+
+	SH_UARTLOG_DEBUG(SH_LOG_DEBUG, uport->dev, "baud=%d,bits=%d,parity=%d,flow=%d\n", baud, bits, parity, flow);
 
 	return uart_set_options(uport, co, baud, parity, bits, flow);
 }
@@ -3553,6 +3659,8 @@ static int msm_geni_serial_runtime_suspend(struct device *dev)
 	u32 geni_status = geni_read_reg_nolog(port->uport.membase,
 							SE_GENI_STATUS);
 
+	SH_UARTLOG_DEBUG(SH_LOG_PM, dev, "start\n");
+
 	IPC_LOG_MSG(port->ipc_log_pwr, "%s: Start\n", __func__);
 	/* Flow off from UART only for In band sleep(IBS)
 	 * Avoid manual RFR FLOW ON for Out of band sleep(OBS).
@@ -3580,6 +3688,7 @@ static int msm_geni_serial_runtime_suspend(struct device *dev)
 	if (ret) {
 		IPC_LOG_MSG(port->ipc_log_pwr, "%s: stop rx failed %d\n",
 							__func__, ret);
+		SH_UARTLOG_DEBUG(SH_LOG_PM, dev, "stop rx failed (ret:%d)\n", ret);
 		/* Flow on from UART only for In band sleep(IBS)
 		 * Avoid manual RFR FLOW ON for Out of band sleep(OBS)
 		 */
@@ -3617,6 +3726,7 @@ static int msm_geni_serial_runtime_suspend(struct device *dev)
 	IPC_LOG_MSG(port->ipc_log_pwr, "%s: End\n", __func__);
 	__pm_relax(port->geni_wake);
 exit_runtime_suspend:
+	SH_UARTLOG_DEBUG(SH_LOG_PM, dev, "end (ret:%d)\n", ret);
 	return ret;
 }
 
@@ -3625,6 +3735,8 @@ static int msm_geni_serial_runtime_resume(struct device *dev)
 	struct platform_device *pdev = to_platform_device(dev);
 	struct msm_geni_serial_port *port = platform_get_drvdata(pdev);
 	int ret = 0;
+
+	SH_UARTLOG_DEBUG(SH_LOG_PM, dev, "start\n");
 
 	/*
 	 * Do an unconditional relax followed by a stay awake in case the
@@ -3655,6 +3767,7 @@ static int msm_geni_serial_runtime_resume(struct device *dev)
 
 	IPC_LOG_MSG(port->ipc_log_pwr, "%s:\n", __func__);
 exit_runtime_resume:
+	SH_UARTLOG_DEBUG(SH_LOG_PM, dev, "end (ret:%d)\n", ret);
 	return ret;
 }
 
@@ -3663,6 +3776,8 @@ static int msm_geni_serial_sys_suspend(struct device *dev)
 	struct platform_device *pdev = to_platform_device(dev);
 	struct msm_geni_serial_port *port = platform_get_drvdata(pdev);
 	struct uart_port *uport = &port->uport;
+
+	SH_UARTLOG_DEBUG(SH_LOG_PM, dev, "\n");
 
 	if (uart_console(uport) || port->pm_auto_suspend_disable) {
 		IPC_LOG_MSG(port->console_log, "%s start\n", __func__);
@@ -3695,6 +3810,7 @@ static int msm_geni_serial_sys_resume(struct device *dev)
 	struct msm_geni_serial_port *port = platform_get_drvdata(pdev);
 	struct uart_port *uport = &port->uport;
 
+	SH_UARTLOG_DEBUG(SH_LOG_PM, dev, "\n");
 	if ((uart_console(uport) &&
 	    console_suspend_enabled && uport->suspended) ||
 		port->pm_auto_suspend_disable) {

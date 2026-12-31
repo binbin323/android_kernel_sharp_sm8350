@@ -959,6 +959,154 @@ static cpumask_t audio_cpu_map = CPU_MASK_NONE;
 static struct dev_pm_qos_request *msm_audio_req;
 static unsigned int qos_client_active_cnt;
 
+/* SH_AUDIO_DRIVER -> A-001 */
+#define CS35L41_RECEIVER_NAME "cs35l41.8-0040"
+#define CS35L41_SPEAKER_NAME "cs35l41.8-0041"
+static atomic_t cs35l41_mclk_rsc_ref;
+static int msm_mi2s_snd_startup(struct snd_pcm_substream *substream);
+static void msm_mi2s_snd_shutdown(struct snd_pcm_substream *substream);
+
+SND_SOC_DAILINK_DEFS(cs35l41_codec_rx,
+	DAILINK_COMP_ARRAY(COMP_CPU("msm-dai-q6-mi2s.0")),
+	DAILINK_COMP_ARRAY(
+		COMP_CODEC(CS35L41_RECEIVER_NAME, "cs35l41-pcm"),
+		COMP_CODEC(CS35L41_SPEAKER_NAME, "cs35l41-pcm")),
+	DAILINK_COMP_ARRAY(COMP_PLATFORM("msm-pcm-routing"))
+);
+
+SND_SOC_DAILINK_DEFS(cs35l41_codec_tx,
+	DAILINK_COMP_ARRAY(COMP_CPU("msm-dai-q6-mi2s.1")),
+	DAILINK_COMP_ARRAY(
+		COMP_CODEC(CS35L41_RECEIVER_NAME, "cs35l41-pcm"),
+		COMP_CODEC(CS35L41_SPEAKER_NAME, "cs35l41-pcm")),
+	DAILINK_COMP_ARRAY(COMP_PLATFORM("msm-pcm-routing"))
+);
+
+static struct snd_soc_codec_conf cs35l41_codec_conf[] = {
+	{
+		.dev_name 		= CS35L41_RECEIVER_NAME,
+		.name_prefix	= "RCV",
+	},
+	{
+		.dev_name		= CS35L41_SPEAKER_NAME,
+		.name_prefix	= "SPK",
+	},
+};
+
+static int cs35l41_snd_startup(struct snd_pcm_substream *substream)
+{
+	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_card *card = rtd->card;
+	struct snd_soc_dai **codec_dais = rtd->codec_dais;
+	int ret, i;
+
+	dev_info(card->dev, "+%s, mclk refcount = %d\n", __func__,
+		atomic_read(&cs35l41_mclk_rsc_ref));
+
+	ret = msm_mi2s_snd_startup(substream);
+	if (ret) {
+		dev_err(card->dev, "%s: Failed to startup mi2s: %d\n",
+				__func__, ret);
+		goto error;
+	}
+
+	if (atomic_inc_return(&cs35l41_mclk_rsc_ref) == 1) {
+		for (i = 0; i < rtd->num_codecs; i++) {
+			// Set codec_dai as slave
+			ret = snd_soc_dai_set_fmt(codec_dais[i],
+							SND_SOC_DAIFMT_CBS_CFS | SND_SOC_DAIFMT_I2S);
+			if (ret < 0) {
+				dev_err(card->dev, "%s: Failed to set fmt codec dai: %d\n",
+					__func__, ret);
+				goto error;
+			}
+
+			ret = snd_soc_component_set_sysclk(codec_dais[i]->component, 0, 0,
+							Q6AFE_LPASS_IBIT_CLK_1_P536_MHZ,
+							SND_SOC_CLOCK_IN);
+			if (ret < 0) {
+				dev_err(card->dev, "%s: Failed to set codec sysclk: %d\n",
+						__func__, ret);
+				goto error;
+			}
+
+			ret = snd_soc_dai_set_sysclk(codec_dais[i], 0,
+							Q6AFE_LPASS_IBIT_CLK_1_P536_MHZ,
+							SND_SOC_CLOCK_IN);
+			if (ret < 0) {
+				dev_err(card->dev, "%s: Failed to set dai sysclk: %d\n",
+						__func__, ret);
+				goto error;
+			}
+		}
+	}
+
+	dev_info(card->dev, "-%s\n", __func__);
+	return 0;
+
+error:
+	atomic_dec(&cs35l41_mclk_rsc_ref);
+
+	dev_info(card->dev, "-%s, ret = %d, mclk refcount = %d\n", __func__,
+		ret, atomic_read(&cs35l41_mclk_rsc_ref));
+
+	return ret;
+
+}
+
+void cs35l41_snd_shutdown(struct snd_pcm_substream *substream)
+{
+	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct snd_soc_card *card = rtd->card;
+
+	dev_info(card->dev, "+%s, mclk refcount = %d \n", __func__,
+		atomic_read(&cs35l41_mclk_rsc_ref));
+
+	atomic_dec_return(&cs35l41_mclk_rsc_ref);
+
+	msm_mi2s_snd_shutdown(substream);
+
+	dev_info(card->dev, "-%s\n", __func__);
+}
+
+static struct snd_soc_ops cs35l41_be_ops = {
+	.startup = cs35l41_snd_startup,
+	.shutdown = cs35l41_snd_shutdown,
+};
+
+static int cs35l41_init(struct snd_soc_pcm_runtime *rtd)
+{
+	struct snd_soc_card *card = rtd->card;
+
+	struct snd_soc_dapm_context *rcv_dapm = snd_soc_component_get_dapm(rtd->codec_dais[0]->component);
+	struct snd_soc_dapm_context *spk_dapm = snd_soc_component_get_dapm(rtd->codec_dais[1]->component);
+
+	dev_info(card->dev, "%s: set cs35l41_mclk_rsc_ref to 0 \n", __func__);
+	atomic_set(&cs35l41_mclk_rsc_ref, 0);
+
+	dev_info(card->dev, "%s: found codec[%s]\n", __func__, dev_name(rcv_dapm->component->dev));
+	snd_soc_dapm_ignore_suspend(rcv_dapm, "RCV AMP Playback");
+	snd_soc_dapm_ignore_suspend(rcv_dapm, "RCV AMP Capture");
+	snd_soc_dapm_ignore_suspend(rcv_dapm, "RCV ASPRX1");
+	snd_soc_dapm_ignore_suspend(rcv_dapm, "RCV ASPRX2");
+	snd_soc_dapm_ignore_suspend(rcv_dapm, "RCV ASPTX1");
+	snd_soc_dapm_ignore_suspend(rcv_dapm, "RCV ASPTX2");
+	snd_soc_dapm_ignore_suspend(rcv_dapm, "RCV SPK");
+	snd_soc_dapm_sync(rcv_dapm);
+
+	dev_info(card->dev, "%s: found codec[%s]\n", __func__, dev_name(spk_dapm->component->dev));
+	snd_soc_dapm_ignore_suspend(spk_dapm, "SPK AMP Playback");
+	snd_soc_dapm_ignore_suspend(spk_dapm, "SPK AMP Capture");
+	snd_soc_dapm_ignore_suspend(spk_dapm, "SPK ASPRX1");
+	snd_soc_dapm_ignore_suspend(spk_dapm, "SPK ASPRX2");
+	snd_soc_dapm_ignore_suspend(spk_dapm, "SPK ASPTX1");
+	snd_soc_dapm_ignore_suspend(spk_dapm, "SPK ASPTX2");
+	snd_soc_dapm_ignore_suspend(spk_dapm, "SPK SPK");
+	snd_soc_dapm_sync(spk_dapm);
+	return 0;
+}
+/* SH_AUDIO_DRIVER <- A-001 */
+
 static void msm_audio_add_qos_request(void)
 {
 	int i;
@@ -6783,10 +6931,25 @@ static struct snd_soc_dai_link msm_mi2s_be_dai_links[] = {
 		.dpcm_playback = 1,
 		.id = MSM_BACKEND_DAI_PRI_MI2S_RX,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
+/* SH_AUDIO_DRIVER -> A-001 */
+#if 0
 		.ops = &msm_mi2s_be_ops,
+#else
+		.ops = &cs35l41_be_ops,
+#endif
+/* SH_AUDIO_DRIVER <- A-001 */
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
+/* SH_AUDIO_DRIVER -> A-001 */
+#if 0
 		SND_SOC_DAILINK_REG(pri_mi2s_rx),
+#else
+//SH_AUDIO_DRIVER/ <- /* A-001 */
+		SND_SOC_DAILINK_REG(cs35l41_codec_rx),
+//SH_AUDIO_DRIVER/ <- /* A-001 */
+		.init = &cs35l41_init,
+#endif
+/* SH_AUDIO_DRIVER <- A-001 */
 	},
 	{
 		.name = LPASS_BE_PRI_MI2S_TX,
@@ -6795,9 +6958,23 @@ static struct snd_soc_dai_link msm_mi2s_be_dai_links[] = {
 		.dpcm_capture = 1,
 		.id = MSM_BACKEND_DAI_PRI_MI2S_TX,
 		.be_hw_params_fixup = msm_be_hw_params_fixup,
+/* SH_AUDIO_DRIVER -> A-001 */
+#if 0
 		.ops = &msm_mi2s_be_ops,
+#else
+		.ops = &cs35l41_be_ops,
+#endif
+/* SH_AUDIO_DRIVER <- A-001 */
 		.ignore_suspend = 1,
+/* SH_AUDIO_DRIVER -> A-001 */
+#if 0
 		SND_SOC_DAILINK_REG(pri_mi2s_tx),
+#else
+//SH_AUDIO_DRIVER/ <- /* A-001 */
+		SND_SOC_DAILINK_REG(cs35l41_codec_tx),
+//SH_AUDIO_DRIVER/ <- /* A-001 */
+#endif
+/* SH_AUDIO_DRIVER <- A-001 */
 	},
 	{
 		.name = LPASS_BE_SEC_MI2S_RX,
@@ -7773,6 +7950,9 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 	if (card) {
 		card->dai_link = dailink;
 		card->num_links = total_links;
+/* SH_AUDIO_DRIVER -> A-001 */
+		card->codec_conf = cs35l41_codec_conf;
+/* SH_AUDIO_DRIVER <- A-001 */
 		card->late_probe = msm_snd_card_late_probe;
 	}
 

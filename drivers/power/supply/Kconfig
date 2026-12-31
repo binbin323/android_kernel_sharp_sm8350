@@ -407,7 +407,7 @@ config BATTERY_TWL4030_MADC
 
 config QTI_BATTERY_CHARGER
 	tristate "QTI Glink battery charger"
-	depends on QTI_PMIC_GLINK && EXTCON
+	depends on QTI_PMIC_GLINK
 	help
 	  Say Y here to enable Qualcomm Technologies, Inc. battery charger
 	  driver which interfaces with the charger firmware running on the
@@ -417,6 +417,17 @@ config QTI_BATTERY_CHARGER
 
 	  To compile the driver as a module, choose M here: the module will be
 	  called qti_battery_charger.
+
+menu "SHARP Battery Driver"
+
+comment "Battery Control Configuration"
+
+config BATTERY_SHARP
+		bool "SHARP Battery Control support"
+		help
+			Say Y to enable support for the battery in SH.
+
+endmenu
 
 config CHARGER_88PM860X
 	tristate "Marvell 88PM860x Charger driver"

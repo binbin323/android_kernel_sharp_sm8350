@@ -13,6 +13,10 @@
 #define SCSI_IOCTL_DOORLOCK 0x5380		/* lock the eject mechanism */
 #define SCSI_IOCTL_DOORUNLOCK 0x5381		/* unlock the mechanism	  */
 
+#ifdef CONFIG_SHARP_SCSI_UFS_WP
+#define SCSI_IOCTL_UPDATE_WP		0x53DD
+#endif /* CONFIG_SHARP_SCSI_UFS_WP */
+
 #define	SCSI_REMOVAL_PREVENT	1
 #define	SCSI_REMOVAL_ALLOW	0
 

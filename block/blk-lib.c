@@ -58,6 +58,13 @@ int __blkdev_issue_discard(struct block_device *bdev, sector_t sector,
 		sector_t req_sects = min_t(sector_t, nr_sects,
 				bio_allowed_max_sectors(q));
 
+		if (flags & BLKDEV_DISCARD_SECURE) {
+			if (req_sects == UINT_MAX >> 9) {
+				/* reduce max_discard_sectors 4G->1G for mmc timeout */
+				req_sects /= 4;
+			}
+		}
+
 		WARN_ON_ONCE((req_sects << 9) > UINT_MAX);
 
 		bio = blk_next_bio(bio, 0, gfp_mask);

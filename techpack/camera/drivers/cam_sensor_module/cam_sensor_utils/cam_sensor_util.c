@@ -176,6 +176,10 @@ int32_t cam_sensor_handle_poll(
 		cond_wait->reg_data;
 	i2c_list->i2c_settings.reg_setting->delay =
 		cond_wait->timeout;
+/* SHLOCAL_CAMERA_DRIVERS-> */
+	i2c_list->i2c_settings.reg_setting->data_mask =
+		cond_wait->data_mask;
+/* SHLOCAL_CAMERA_DRIVERS<- */
 
 	(*cmd_buf) += sizeof(struct cam_cmd_conditional_wait) /
 		sizeof(uint32_t);
@@ -1185,6 +1189,55 @@ int32_t msm_camera_fill_vreg_params(
 			if (j == num_vreg)
 				power_setting[i].seq_val = INVALID_VREG;
 			break;
+/* SHLOCAL_CAMERA_DRIVERS-> */
+		case SENSOR_CUSTOM_REG3:
+			for (j = 0; j < num_vreg; j++) {
+
+				if (!strcmp(soc_info->rgltr_name[j],
+					"cam_v_custom3")) {
+					CAM_DBG(CAM_SENSOR,
+						"i:%d j:%d cam_vcustom3", i, j);
+					power_setting[i].seq_val = j;
+
+					if (VALIDATE_VOLTAGE(
+						soc_info->rgltr_min_volt[j],
+						soc_info->rgltr_max_volt[j],
+						power_setting[i].config_val)) {
+						soc_info->rgltr_min_volt[j] =
+						soc_info->rgltr_max_volt[j] =
+						power_setting[i].config_val;
+					}
+					break;
+				}
+
+			}
+			if (j == num_vreg)
+				power_setting[i].seq_val = INVALID_VREG;
+			break;
+		case SENSOR_CUSTOM_REG4:
+			for (j = 0; j < num_vreg; j++) {
+
+				if (!strcmp(soc_info->rgltr_name[j],
+					"cam_v_custom4")) {
+					CAM_DBG(CAM_SENSOR,
+						"i:%d j:%d cam_vcustom4", i, j);
+					power_setting[i].seq_val = j;
+
+					if (VALIDATE_VOLTAGE(
+						soc_info->rgltr_min_volt[j],
+						soc_info->rgltr_max_volt[j],
+						power_setting[i].config_val)) {
+						soc_info->rgltr_min_volt[j] =
+						soc_info->rgltr_max_volt[j] =
+						power_setting[i].config_val;
+					}
+					break;
+				}
+			}
+			if (j == num_vreg)
+				power_setting[i].seq_val = INVALID_VREG;
+			break;
+/* SHLOCAL_CAMERA_DRIVERS<- */
 		default:
 			break;
 		}
@@ -1582,6 +1635,22 @@ int cam_get_dt_power_setting_data(struct device_node *of_node,
 			ps[i].seq_type = SENSOR_VANA1;
 		} else if (!strcmp(seq_name, "cam_clk")) {
 			ps[i].seq_type = SENSOR_MCLK;
+/* SHLOCAL_CAMERA_DRIVERS-> */
+		} else if (!strcmp(seq_name, "cam_reset")) {
+			ps[i].seq_type = SENSOR_RESET;
+		} else if (!strcmp(seq_name, "cam_vdig")) {
+			ps[i].seq_type = SENSOR_VDIG;
+		} else if (!strcmp(seq_name, "cam_vaf")) {
+			ps[i].seq_type = SENSOR_VAF;
+		} else if (!strcmp(seq_name, "cam_v_custom1")) {
+			ps[i].seq_type = SENSOR_CUSTOM_REG1;
+		} else if (!strcmp(seq_name, "cam_v_custom2")) {
+			ps[i].seq_type = SENSOR_CUSTOM_REG2;
+		} else if (!strcmp(seq_name, "cam_v_custom3")) {
+			ps[i].seq_type = SENSOR_CUSTOM_REG3;
+		} else if (!strcmp(seq_name, "cam_v_custom4")) {
+			ps[i].seq_type = SENSOR_CUSTOM_REG4;
+/* SHLOCAL_CAMERA_DRIVERS<- */
 		} else {
 			CAM_ERR(CAM_SENSOR, "unrecognized seq-type %s",
 				seq_name);
@@ -2155,6 +2224,10 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 		case SENSOR_VAF_PWDM:
 		case SENSOR_CUSTOM_REG1:
 		case SENSOR_CUSTOM_REG2:
+/* SHLOCAL_CAMERA_DRIVERS-> */
+		case SENSOR_CUSTOM_REG3:
+		case SENSOR_CUSTOM_REG4:
+/* SHLOCAL_CAMERA_DRIVERS<- */
 			if (power_setting->seq_val == INVALID_VREG)
 				break;
 
@@ -2264,6 +2337,10 @@ power_up_failed:
 		case SENSOR_VAF_PWDM:
 		case SENSOR_CUSTOM_REG1:
 		case SENSOR_CUSTOM_REG2:
+/* SHLOCAL_CAMERA_DRIVERS-> */
+		case SENSOR_CUSTOM_REG3:
+		case SENSOR_CUSTOM_REG4:
+/* SHLOCAL_CAMERA_DRIVERS<- */
 			if (power_setting->seq_val < num_vreg) {
 				CAM_DBG(CAM_SENSOR, "Disable Regulator");
 				vreg_idx = power_setting->seq_val;
@@ -2428,6 +2505,10 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 		case SENSOR_VAF_PWDM:
 		case SENSOR_CUSTOM_REG1:
 		case SENSOR_CUSTOM_REG2:
+/* SHLOCAL_CAMERA_DRIVERS-> */
+		case SENSOR_CUSTOM_REG3:
+		case SENSOR_CUSTOM_REG4:
+/* SHLOCAL_CAMERA_DRIVERS<- */
 			if (pd->seq_val == INVALID_VREG)
 				break;
 

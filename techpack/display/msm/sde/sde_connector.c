@@ -19,6 +19,11 @@
 #include "sde_rm.h"
 #include "sde_vm.h"
 #include <drm/drm_probe_helper.h>
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00025 */
+#ifdef CONFIG_SHARP_SHTERM
+#include <misc/shterm_k.h>
+#endif /* CONFIG_SHARP_SHTERM */
+#endif /* CONFIG_SHARP_DISPLAY */
 
 #define BL_NODE_NAME_SIZE 32
 #define HDR10_PLUS_VSIF_TYPE_CODE      0x81
@@ -71,6 +76,16 @@ static const struct drm_prop_enum_list e_frame_trigger_mode[] = {
 	{FRAME_DONE_WAIT_SERIALIZE, "serialize_frame_trigger"},
 	{FRAME_DONE_WAIT_POSTED_START, "posted_start"},
 };
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+static const struct drm_prop_enum_list e_drive_mode[] = {
+	{MSM_DISPLAY_DRIVE_MODE_DISP_OFF, "disp_off"},
+	{MSM_DISPLAY_DRIVE_MODE_NORMAL, "normal"},
+	{MSM_DISPLAY_DRIVE_MODE_GAME, "game"},
+	{MSM_DISPLAY_DRIVE_MODE_SUPER_BRIGHT, "super_bright"},
+	{MSM_DISPLAY_DRIVE_MODE_GRADATION_12BIT, "gradation_12bit"},
+	{MSM_DISPLAY_DRIVE_MODE_HIGH_BRIGHTNESS, "high_brightness"},
+};
+#endif /* CONFIG_SHARP_DISPLAY */
 
 static inline struct sde_kms *_sde_connector_get_kms(struct drm_connector *conn)
 {
@@ -155,6 +170,24 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 done:
 	sde_vm_unlock(sde_kms);
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00025 */
+#ifdef CONFIG_SHARP_SHTERM
+	{
+		bool bkl_on = false;
+		int ret = 0;
+
+		bkl_on = (bl_lvl > 0) ? true : false;
+		SDE_DEBUG("%s[%d] bkl_on = %d",
+						__func__, __LINE__, bkl_on);
+		ret = shterm_k_set_info(SHTERM_INFO_BACKLIGHT, bkl_on);
+		if (ret != SHTERM_SUCCESS) {
+			SDE_ERROR("%s[%d] shterm_k_set_info() error.",
+							__func__, __LINE__);
+		}
+	}
+#endif /* CONFIG_SHARP_SHTERM */
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	return rc;
 }
 
@@ -211,7 +244,11 @@ static int sde_backlight_setup(struct sde_connector *c_conn,
 	props.type = BACKLIGHT_RAW;
 	props.power = FB_BLANK_UNBLANK;
 	props.max_brightness = bl_config->brightness_max_level;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00030 */
+	props.brightness = bl_config->brightness_default_level;
+#else
 	props.brightness = bl_config->brightness_max_level;
+#endif /*  CONFIG_SHARP_DISPLAY */
 	snprintf(bl_node_name, BL_NODE_NAME_SIZE, "panel%u-backlight",
 							display_count);
 	c_conn->bl_device = backlight_device_register(bl_node_name, dev->dev,
@@ -626,11 +663,37 @@ static int _sde_connector_update_power_locked(struct sde_connector *c_conn)
 	c_conn->last_panel_power_mode = mode;
 
 	mutex_unlock(&c_conn->lock);
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00042 */ /* CUST_ID_00036 */ /* CUST_ID_00049 */
+	if (mode != SDE_MODE_DPMS_ON) {
+		if (c_conn->ops.voltage_control_enable) {
+			c_conn->ops.voltage_control_enable(false);
+		}
+		if (c_conn->ops.bias_enable) {
+			c_conn->ops.bias_enable(false);
+		}
+		if (c_conn->ops.peak_brightness_ctrl_enable) {
+			c_conn->ops.peak_brightness_ctrl_enable(false);
+		}
+		sde_connector_schedule_status_work(connector, false);
+	} else {
+		sde_connector_schedule_status_work(connector, true);
+		if (c_conn->ops.peak_brightness_ctrl_enable) {
+			c_conn->ops.peak_brightness_ctrl_enable(true);
+		}
+		if (c_conn->ops.bias_enable) {
+			c_conn->ops.bias_enable(true);
+		}
+		if (c_conn->ops.voltage_control_enable) {
+			c_conn->ops.voltage_control_enable(true);
+		}
+	}
+#else /* CUST_ID_00042 */ /* CUST_ID_00036 */ /* CUST_ID_00049 */
 	if (mode != SDE_MODE_DPMS_ON)
 		sde_connector_schedule_status_work(connector, false);
 	else
 		sde_connector_schedule_status_work(connector, true);
 	mutex_lock(&c_conn->lock);
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	return rc;
 }
@@ -791,6 +854,17 @@ static int _sde_connector_update_dirty_properties(
 		case CONNECTOR_PROP_HDR_METADATA:
 			_sde_connector_update_hdr_metadata(c_conn, c_state);
 			break;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+		case CONNECTOR_PROP_DRIVE_MODE:
+			if (c_conn->ops.set_drive_mode) {
+				enum msm_drive_mode mode;
+
+				mode = sde_connector_get_property(
+						connector->state, CONNECTOR_PROP_DRIVE_MODE);
+				c_conn->ops.set_drive_mode(c_conn->display, mode);
+			}
+			break;
+#endif /* CONFIG_SHARP_DISPLAY */
 		default:
 			/* nothing to do for most properties */
 			break;
@@ -2845,6 +2919,16 @@ static int _sde_connector_install_properties(struct drm_device *dev,
 			ARRAY_SIZE(e_power_mode), 0,
 			CONNECTOR_PROP_LP);
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+	if (connector_type == DRM_MODE_CONNECTOR_DSI) {
+		msm_property_install_enum(&c_conn->property_info, "drive_mode",
+				0, 0, e_drive_mode,
+				ARRAY_SIZE(e_drive_mode),
+				MSM_DISPLAY_DRIVE_MODE_NORMAL,
+				CONNECTOR_PROP_DRIVE_MODE);
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	return 0;
 }
 
@@ -3162,6 +3246,11 @@ int sde_connector_register_custom_event(struct sde_kms *kms,
 	case DRM_EVENT_SDE_HW_RECOVERY:
 		ret = _sde_conn_enable_hw_recovery(conn_drm);
 		break;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+	case DRM_EVENT_REDRAW:
+		ret = 0;
+		break;
+#endif /* CONFIG_SHARP_DISPLAY */
 	default:
 		break;
 	}
@@ -3183,6 +3272,9 @@ int sde_connector_event_notify(struct drm_connector *connector, uint32_t type,
 	case DRM_EVENT_SYS_BACKLIGHT:
 	case DRM_EVENT_PANEL_DEAD:
 	case DRM_EVENT_SDE_HW_RECOVERY:
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+	case DRM_EVENT_REDRAW:
+#endif /* CONFIG_SHARP_DISPLAY */
 		ret = 0;
 		break;
 	default:

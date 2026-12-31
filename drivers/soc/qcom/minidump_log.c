@@ -1006,8 +1006,12 @@ dump_rq:
 	if (md_meminfo_seq_buf)
 		md_dump_meminfo();
 
+/* SH_BSP_CUST Add Start */
+#if defined(CONFIG_SLAB) || defined(CONFIG_SLUB_DEBUG)
 	if (md_slabinfo_seq_buf)
 		md_dump_slabinfo();
+#endif /* defined(CONFIG_SLAB) || defined(CONFIG_SLUB_DEBUG) */
+/* SH_BSP_CUST Add End */
 
 #ifdef CONFIG_SLUB_DEBUG
 	if (md_slabowner_dump_addr)
@@ -1080,6 +1084,8 @@ err_seq_buf:
 	return ret;
 }
 
+/* SH_BSP_CUST Add Start */
+#if (defined(CONFIG_PAGE_OWNER) || defined(CONFIG_SLUB_DEBUG))
 static bool md_register_memory_dump(int size, char *name)
 {
 	void *buffer_start;
@@ -1179,6 +1185,8 @@ static void update_dump_size(char *name, size_t size,
 		pr_err_ratelimited("Failed to unregister %s Minidump\n", name);
 	}
 }
+#endif /* (defined CONFIG_PAGE_OWNER || CONFIG_SLUB_DEBUG) */
+/* SH_BSP_CUST Add End */
 
 #ifdef CONFIG_PAGE_OWNER
 static DEFINE_MUTEX(page_owner_dump_size_lock);
@@ -1259,8 +1267,12 @@ static void md_register_panic_data(void)
 #endif
 	md_register_panic_entries(MD_MEMINFO_PAGES, "MEMINFO",
 				  &md_meminfo_seq_buf);
+/* SH_BSP_CUST Add Start */
+#if defined(CONFIG_SLAB) || defined(CONFIG_SLUB_DEBUG)
 	md_register_panic_entries(MD_SLABINFO_PAGES, "SLABINFO",
 				  &md_slabinfo_seq_buf);
+#endif  /* defined(CONFIG_SLAB) || defined(CONFIG_SLUB_DEBUG) */
+/* SH_BSP_CUST Add End */
 #ifdef CONFIG_PAGE_OWNER
 	if (is_page_owner_enabled()) {
 		md_register_memory_dump(md_pageowner_dump_size, "PAGEOWNER");

@@ -11,6 +11,12 @@
 #include <soc/qcom/cmd-db.h>
 #endif
 
+#ifdef CONFIG_CNSS2_SH_CUSTOMIZE
+#include <soc/qcom/sharp/sh_boot_manager.h>
+
+#define REV_DVT 3
+#endif
+
 #include "main.h"
 #include "debug.h"
 #include "bus.h"
@@ -779,7 +785,13 @@ int cnss_get_pinctrl(struct cnss_plat_data *plat_priv)
 	}
 
 	/* Added for QCA6490 to minimize XO CLK selection leakage prevention */
+#ifdef CONFIG_CNSS2_SH_CUSTOMIZE
+	cnss_pr_dbg("init_prop:hw_revision:%d\n", sh_boot_get_hw_revision());
+	if (of_find_property(dev->of_node, XO_CLK_GPIO, NULL)
+	                             && (sh_boot_get_hw_revision()>REV_DVT) ) {
+#else
 	if (of_find_property(dev->of_node, XO_CLK_GPIO, NULL)) {
+#endif
 		pinctrl_info->xo_clk_gpio = of_get_named_gpio(dev->of_node,
 							      XO_CLK_GPIO, 0);
 		cnss_pr_dbg("QCA6490 XO_CLK GPIO: %d\n",

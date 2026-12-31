@@ -86,6 +86,11 @@ module_param_named(lpm_prediction, lpm_prediction, bool, 0664);
 static bool lpm_ipi_prediction = true;
 module_param_named(lpm_ipi_prediction, lpm_ipi_prediction, bool, 0664);
 
+#ifdef CONFIG_SHARP_PNP_SLEEP_SLEEPLOG
+static uint64_t idle_total_time = 0;
+static uint64_t idle_enter_time = 0;
+#endif /* CONFIG_SHARP_PNP_SLEEP_SLEEPLOG */
+
 struct lpm_history {
 	uint32_t resi[MAXSAMPLES];
 	int mode[MAXSAMPLES];
@@ -122,6 +127,17 @@ static void cluster_prepare(struct lpm_cluster *cluster,
 
 static bool sleep_disabled;
 module_param_named(sleep_disabled, sleep_disabled, bool, 0664);
+
+#ifdef CONFIG_SHARP_PNP_SLEEP_DEBUG
+enum {
+	SH_PM_DEBUG_IDLE_SLEEP_MODE = 1U << 0,
+};
+
+static int sh_pm_debug_mask = 0;
+module_param_named(
+	sh_debug_mask, sh_pm_debug_mask, int, S_IRUGO | S_IWUSR | S_IWGRP
+);
+#endif /* CONFIG_SHARP_PNP_SLEEP_DEBUG */
 
 #ifdef CONFIG_SMP
 static int lpm_cpu_qos_notify(struct notifier_block *nb,
@@ -1474,6 +1490,10 @@ static int lpm_cpuidle_enter(struct cpuidle_device *dev,
 	cluster_prepare(cpu->parent, cpumask, idx, true, start_time);
 
 	RCU_NONIDLE(trace_cpu_idle_enter(idx));
+#ifdef CONFIG_SHARP_PNP_SLEEP_SLEEPLOG
+	if (dev->cpu == 0 && idx == (cpu->nlevels - 1))
+		idle_enter_time = start_time;
+#endif /* CONFIG_SHARP_PNP_SLEEP_SLEEPLOG */
 	lpm_stats_cpu_enter(idx, start_time);
 
 	if (need_resched() || is_IPI_pending(cpumask_of(dev->cpu)))
@@ -1482,6 +1502,11 @@ static int lpm_cpuidle_enter(struct cpuidle_device *dev,
 	if (idx == cpu->nlevels - 1)
 		program_rimps_timer(cpu);
 
+#ifdef CONFIG_SHARP_PNP_SLEEP_DEBUG
+	if (sh_pm_debug_mask & SH_PM_DEBUG_IDLE_SLEEP_MODE)
+		pr_info("CPU%u:%s:from idle mode %d\n", dev->cpu, __func__, idx);
+#endif /* CONFIG_SHARP_PNP_SLEEP_DEBUG */
+
 	ret = psci_enter_sleep(cpu, idx, true);
 	success = (ret == 0);
 
@@ -1489,6 +1514,10 @@ exit:
 	if (idx == cpu->nlevels - 1)
 		disable_rimps_timer(cpu);
 	end_time = ktime_to_ns(ktime_get());
+#ifdef CONFIG_SHARP_PNP_SLEEP_SLEEPLOG
+	if (success && dev->cpu == 0 && idx == (cpu->nlevels - 1) && (end_time - idle_enter_time) > 0)
+		idle_total_time += (end_time - idle_enter_time);
+#endif /* CONFIG_SHARP_PNP_SLEEP_SLEEPLOG */
 	lpm_stats_cpu_exit(idx, end_time, success);
 
 	cluster_unprepare(cpu->parent, cpumask, idx, true, end_time, success);
@@ -1751,8 +1780,22 @@ static int lpm_suspend_enter(suspend_state_t state)
 	cluster_prepare(cluster, cpumask, idx, false, 0);
 
 	disable_rimps_timer(lpm_cpu);
+
+#ifdef CONFIG_SHARP_PNP_SLEEP_DEBUG
+	pr_info("CPU%u:%s:from suspend mode:%d\n", cpu, __func__, idx);
+	if (idx > 0)
+	{
+		pr_info( "%s(): [CPU%u] Enter suspend power collapse.\n", __func__, cpu);
+	}
+#endif /* CONFIG_SHARP_PNP_SLEEP_DEBUG */
 	ret = psci_enter_sleep(lpm_cpu, idx, false);
 	success = (ret == 0);
+#ifdef CONFIG_SHARP_PNP_SLEEP_DEBUG
+	if (idx > 0)
+	{
+		pr_info( "%s(): [CPU%u] Exit suspend power collapse. success = %d\n", __func__, cpu, success);
+	}
+#endif /* CONFIG_SHARP_PNP_SLEEP_DEBUG */
 
 	cluster_unprepare(cluster, cpumask, idx, false, 0, success);
 	cpu_unprepare(lpm_cpu, idx, false);
@@ -1887,3 +1930,10 @@ static int __init lpm_levels_module_init(void)
 }
 module_init(lpm_levels_module_init);
 MODULE_LICENSE("GPL v2");
+
+#ifdef CONFIG_SHARP_PNP_SLEEP_SLEEPLOG
+int64_t sh_get_pm_stats_idle(void)
+{
+	return idle_total_time;
+}
+#endif /* CONFIG_SHARP_PNP_SLEEP_SLEEPLOG */

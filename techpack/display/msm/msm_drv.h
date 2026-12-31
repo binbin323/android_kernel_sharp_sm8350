@@ -37,6 +37,9 @@
 #include <linux/sde_vm_event.h>
 #include <linux/sizes.h>
 #include <linux/kthread.h>
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00003 */
+#include "sharp/msm_drm_context.h"
+#endif /* CONFIG_SHARP_DISPLAY */
 
 #include <drm/drmP.h>
 #include <drm/drm_atomic.h>
@@ -214,6 +217,9 @@ enum msm_mdp_conn_property {
 	CONNECTOR_PROP_QSYNC_MODE,
 	CONNECTOR_PROP_CMD_FRAME_TRIGGER_MODE,
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+	CONNECTOR_PROP_DRIVE_MODE,
+#endif /* CONFIG_SHARP_DISPLAY */
 	/* total # of properties */
 	CONNECTOR_PROP_COUNT
 };
@@ -938,6 +944,13 @@ struct msm_drm_private {
 
 	struct mutex vm_client_lock;
 	struct list_head vm_client_list;
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00003 */
+	int upper_unit_is_connected;
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00012 */
+	int restrict_fps;
+#endif /* CONFIG_SHARP_DISPLAY */
 };
 
 /* get struct msm_kms * from drm_device * */
@@ -947,6 +960,17 @@ struct msm_drm_private {
 struct msm_format {
 	uint32_t pixel_format;
 };
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+enum msm_drive_mode {
+	MSM_DISPLAY_DRIVE_MODE_DISP_OFF = 0,
+	MSM_DISPLAY_DRIVE_MODE_NORMAL,
+	MSM_DISPLAY_DRIVE_MODE_GAME,
+	MSM_DISPLAY_DRIVE_MODE_SUPER_BRIGHT,
+	MSM_DISPLAY_DRIVE_MODE_GRADATION_12BIT,
+	MSM_DISPLAY_DRIVE_MODE_HIGH_BRIGHTNESS,
+};
+#endif /* CONFIG_SHARP_DISPLAY */
 
 int msm_atomic_prepare_fb(struct drm_plane *plane,
 			  struct drm_plane_state *new_state);

@@ -56,6 +56,18 @@
 #define CREATE_TRACE_POINTS
 #include <trace/events/timer.h>
 
+#ifdef CONFIG_SHARP_PNP_SLEEP_DEBUG
+#include <linux/module.h>
+enum {
+	SH_DEBUG_SCHEDULE_TIMEOUT_EXPIRED = 1U << 0,
+	SH_DEBUG_SCHEDULE_TIMEOUT_STARTED = 1U << 1,
+};
+static int sh_debug_mask = 0;
+module_param_named(
+	sh_debug_mask, sh_debug_mask, int, S_IRUGO | S_IWUSR | S_IWGRP
+);
+#endif /* CONFIG_SHARP_PNP_SLEEP_DEBUG */
+
 __visible u64 jiffies_64 __cacheline_aligned_in_smp = INITIAL_JIFFIES;
 
 EXPORT_SYMBOL(jiffies_64);
@@ -1885,6 +1897,11 @@ struct process_timer {
 static void process_timeout(struct timer_list *t)
 {
 	struct process_timer *timeout = from_timer(timeout, t, timer);
+#ifdef CONFIG_SHARP_PNP_SLEEP_DEBUG
+	if ((sh_debug_mask & SH_DEBUG_SCHEDULE_TIMEOUT_EXPIRED) && (t->expires))
+		pr_info("%s: name %s, pid %d\n",
+			__func__, timeout->task->comm, timeout->task->pid);
+#endif /* CONFIG_SHARP_PNP_SLEEP_DEBUG */
 
 	wake_up_process(timeout->task);
 }
@@ -1955,6 +1972,12 @@ signed long __sched schedule_timeout(signed long timeout)
 	expire = timeout + jiffies;
 
 	timer.task = current;
+#ifdef CONFIG_SHARP_PNP_SLEEP_DEBUG
+	if (sh_debug_mask & SH_DEBUG_SCHEDULE_TIMEOUT_STARTED)
+		pr_info("%s: name %s, pid %d, time left %u (ms)\n",
+			__func__, current->comm, current->pid,
+			jiffies_to_msecs(timeout));
+#endif /* CONFIG_SHARP_PNP_SLEEP_DEBUG */
 	timer_setup_on_stack(&timer.timer, process_timeout, 0);
 	__mod_timer(&timer.timer, expire, 0);
 	schedule();

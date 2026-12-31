@@ -301,6 +301,13 @@ enum dwc3_id_state {
 	DWC3_ID_FLOAT,
 };
 
+/* for type c cable */
+enum plug_orientation {
+	ORIENTATION_NONE,
+	ORIENTATION_CC1,
+	ORIENTATION_CC2,
+};
+
 enum msm_usb_irq {
 	HS_PHY_IRQ,
 	PWR_EVNT_IRQ,
@@ -501,18 +508,27 @@ struct dwc3_msm {
 #define MDWC3_POWER_COLLAPSE		BIT(2)
 #define MDWC3_USE_PWR_EVENT_IRQ_FOR_WAKEUP BIT(3)
 
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	bool			shvbus_usb_force_disconnect;
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
+
+
 	struct extcon_nb	*extcon;
 	int			ext_idx;
 	struct notifier_block	host_nb;
 
 	atomic_t                in_p3;
 	unsigned int		lpm_to_suspend_delay;
+	enum plug_orientation	typec_orientation;
 	u32			num_gsi_event_buffers;
 	struct dwc3_event_buffer **gsi_ev_buff;
 	int pm_qos_latency;
 	struct pm_qos_request pm_qos_req_dma;
 	struct delayed_work perf_vote_work;
 	struct delayed_work sdp_check;
+#ifdef CONFIG_USB_DWC3_LIMIT_LOCK
+	struct delayed_work host_limit_unlock;
+#endif /* CONFIG_USB_DWC3_LIMIT_LOCK */
 	struct mutex suspend_resume_mutex;
 
 	enum usb_device_speed override_usb_speed;
@@ -2986,45 +3002,6 @@ static void dwc3_set_phy_speed_flags(struct dwc3_msm *mdwc)
 	}
 }
 
-static void dwc3_set_ssphy_orientation_flag(struct dwc3_msm *mdwc)
-{
-	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
-	union extcon_property_value val;
-	struct extcon_dev *edev = NULL;
-	unsigned int extcon_id;
-	int ret;
-
-	dwc3_msm_clear_ssphy_flags(mdwc, PHY_LANE_A | PHY_LANE_B);
-
-	if (mdwc->orientation_override) {
-		mdwc->ss_phy->flags |= mdwc->orientation_override;
-	} else if (mdwc->ss_redriver_node) {
-		ret = redriver_orientation_get(mdwc->ss_redriver_node);
-		if (ret == 0)
-			mdwc->ss_phy->flags |= PHY_LANE_A;
-		else
-			mdwc->ss_phy->flags |= PHY_LANE_B;
-	} else {
-		if (mdwc->extcon && mdwc->vbus_active && !mdwc->in_restart) {
-			extcon_id = EXTCON_USB;
-			edev = mdwc->extcon[mdwc->ext_idx].edev;
-		} else if (mdwc->extcon && mdwc->id_state == DWC3_ID_GROUND) {
-			extcon_id = EXTCON_USB_HOST;
-			edev = mdwc->extcon[mdwc->ext_idx].edev;
-		}
-
-		if (edev && extcon_get_state(edev, extcon_id)) {
-			ret = extcon_get_property(edev, extcon_id,
-					EXTCON_PROP_USB_TYPEC_POLARITY, &val);
-			if (ret == 0)
-				mdwc->ss_phy->flags |= val.intval ?
-						PHY_LANE_B : PHY_LANE_A;
-		}
-	}
-
-	dbg_event(0xFF, "ss_flag", mdwc->ss_phy->flags);
-}
-
 static void msm_dwc3_perf_vote_update(struct dwc3_msm *mdwc,
 						bool perf_mode);
 
@@ -3300,7 +3277,7 @@ static int dwc3_msm_suspend(struct dwc3_msm *mdwc, bool force_power_collapse,
 	no_active_ss = (!mdwc->in_host_mode) || (mdwc->in_host_mode &&
 		((mdwc->hs_phy->flags & (PHY_HSFS_MODE | PHY_LS_MODE)) &&
 			!dwc3_msm_is_superspeed(mdwc)));
-	can_suspend_ssphy = dwc->maximum_speed >= USB_SPEED_SUPER &&
+	can_suspend_ssphy = (dwc->maximum_speed >= USB_SPEED_SUPER || dwc->max_hw_supp_speed >= USB_SPEED_SUPER) &&
 			(!(mdwc->use_pwr_event_for_wakeup & PWR_EVENT_SS_WAKEUP) || no_active_ss ||
 			 !enable_wakeup);
 	/* Suspend SS PHY */
@@ -3515,7 +3492,13 @@ static int dwc3_msm_resume(struct dwc3_msm *mdwc)
 	/* Resume SS PHY */
 	if (dwc->maximum_speed >= USB_SPEED_SUPER &&
 			mdwc->lpm_flags & MDWC3_SS_PHY_SUSPEND) {
-		dwc3_set_ssphy_orientation_flag(mdwc);
+		mdwc->ss_phy->flags &= ~(PHY_LANE_A | PHY_LANE_B);
+		if (mdwc->orientation_override)
+			mdwc->ss_phy->flags |= mdwc->orientation_override;
+		else if (mdwc->typec_orientation == ORIENTATION_CC1)
+			mdwc->ss_phy->flags |= PHY_LANE_A;
+		else if (mdwc->typec_orientation == ORIENTATION_CC2)
+			mdwc->ss_phy->flags |= PHY_LANE_B;
 		usb_phy_set_suspend(mdwc->ss_phy1, 0);
 		usb_phy_set_suspend(mdwc->ss_phy, 0);
 		dwc3_msm_clear_ssphy_flags(mdwc, DEVICE_IN_SS_MODE);
@@ -3725,24 +3708,34 @@ static void dwc3_resume_work(struct work_struct *w)
 	}
 
 	dwc->maximum_speed = dwc->max_hw_supp_speed;
-
+	/* Check speed and Type-C polarity values in order to configure PHY */
 	if (edev && extcon_get_state(edev, extcon_id)) {
 		ret = extcon_get_property(edev, extcon_id,
 				EXTCON_PROP_USB_SS, &val);
 
 		if (!ret && val.intval == 0)
 			dwc->maximum_speed = USB_SPEED_HIGH;
-	}
 
-	if (dwc->maximum_speed >= USB_SPEED_SUPER)
-		dwc3_set_ssphy_orientation_flag(mdwc);
+		ret = extcon_get_property(edev, extcon_id,
+				EXTCON_PROP_USB_TYPEC_POLARITY, &val);
+		if (ret)
+			mdwc->typec_orientation = ORIENTATION_NONE;
+		else
+			mdwc->typec_orientation = val.intval ?
+					ORIENTATION_CC2 : ORIENTATION_CC1;
+
+		dbg_event(0xFF, "cc_state", mdwc->typec_orientation);
+	}
 
 skip_update:
 	dbg_log_string("max_speed:%d hw_supp_speed:%d override_speed:%d",
 		dwc->maximum_speed, dwc->max_hw_supp_speed,
 		mdwc->override_usb_speed);
 	if (mdwc->override_usb_speed &&
-			mdwc->override_usb_speed <= dwc->maximum_speed) {
+			mdwc->override_usb_speed < dwc->maximum_speed) {
+			if (dwc->maximum_speed >= USB_SPEED_SUPER){
+				usb_phy_set_suspend(mdwc->ss_phy, 1);
+			}
 		dwc->maximum_speed = mdwc->override_usb_speed;
 		dwc->gadget.max_speed = dwc->maximum_speed;
 	}
@@ -4012,6 +4005,268 @@ static int dwc3_msm_get_clk_gdsc(struct dwc3_msm *mdwc)
 	return 0;
 }
 
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+struct dwc3_msm *the_dwc3_otg = NULL;
+static atomic_t dwc3_usb_host_enable;
+static int dwc3_cable_type = 2;
+
+static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on);
+
+#ifdef CONFIG_USB_DWC3_LIMIT_LOCK
+#include <linux/cpufreq.h>
+#include <linux/notifier.h>
+static DEFINE_PER_CPU(struct freq_qos_request, qos_req_max);
+static void dwc3_otg_limitlock(void);
+static void dwc3_otg_limitunlock(void);
+static void dwc3_otg_limitlock_init(void);
+static void dwc3_otg_limitlock_exit(void);
+bool init_done = false;
+#endif /*CONFIG_USB_DWC3_LIMIT_LOCK*/
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
+
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+static int dwc3_get_cable_type(void)
+{
+	int cable_type;
+
+	if (!test_bit(ID, &the_dwc3_otg->inputs)) {
+		/* host */
+		cable_type = 0;
+	} else if (test_bit(B_SESS_VLD, &the_dwc3_otg->inputs)) {
+		/* peripehral */
+		cable_type = 1;
+	} else {
+		/* not connect */
+		cable_type = 2;
+	}
+
+	return cable_type;
+}
+
+static void dwc3_otg_change_cable_notify(void)
+{
+	char *uevent_envp[] = {"CABLE_CHANGE", NULL};
+	int cable_type = dwc3_get_cable_type();
+
+	if (dwc3_cable_type != cable_type) {
+		kobject_uevent_env(&the_dwc3_otg->dev->kobj, KOBJ_CHANGE, uevent_envp);
+		dev_info(the_dwc3_otg->dev, "sent uevent %s type %d->%d\n", uevent_envp[0], dwc3_cable_type, cable_type);
+		dwc3_cable_type = cable_type;
+	}
+}
+
+int dwc3_otg_is_usb_host_running(bool isUnLock)
+{
+
+	if (!the_dwc3_otg || !the_dwc3_otg->hs_phy )
+		return 0;
+
+	/* In A Host Mode and Usb Host Enabled */
+	/* COORDINATOR Qualcomm_CS2.14/PreCS2.7 BUILDERR MODIFY start */
+//	if (the_dwc3_otg->otg_state >= OTG_STATE_A_IDLE && atomic_read(&dwc3_usb_host_enable) == 1) {
+	if (the_dwc3_otg->drd_state >= DRD_STATE_HOST_IDLE && atomic_read(&dwc3_usb_host_enable) == 1) {
+	/* COORDINATOR Qualcomm_CS2.14/PreCS2.7 BUILDERR MODIFY end */
+		dev_dbg(the_dwc3_otg->hs_phy->dev, "usb host running\n");
+#ifdef CONFIG_USB_DWC3_LIMIT_LOCK
+		if (isUnLock){
+		dwc3_otg_limitunlock();
+		}
+#endif /* CONFIG_USB_DWC3_LIMIT_LOCK */
+		return 1;
+	} else {
+		dev_dbg(the_dwc3_otg->hs_phy->dev, "usb host not running\n");
+		return 0;
+	}
+}
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
+
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+static ssize_t show_usb_force_disconnect(struct device *dev,
+			struct device_attribute *attr,
+			char *buf)
+{
+	size_t val;
+	struct dwc3_msm *mdwc = dev_get_drvdata(dev);
+	val = snprintf(buf, PAGE_SIZE, "%d\n", (int)mdwc->shvbus_usb_force_disconnect);
+	return val;
+}
+
+static ssize_t store_usb_force_disconnect(struct device *dev,
+			struct device_attribute *attr,
+			const char *buf, size_t size)
+{
+	int disconnect = 0;
+	int ret = -EINVAL;
+	struct dwc3_msm *mdwc = dev_get_drvdata(dev);
+	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
+
+	dev_dbg(dev, "usb force disconnect: %s\n", buf);
+
+	if ((size == 0) || (size > 2) || (buf == NULL)) {
+		dev_err(dev, "store_usb_force_disconnect: Invalid argument\n");
+		return ret;
+	}
+
+	sscanf(buf, "%d", &disconnect);
+
+	if (1 == disconnect) {
+		/* disconnect */
+		if (false == mdwc->shvbus_usb_force_disconnect) {
+/* COORDINATOR Qualcomm_Q01201_PostCS2 BUILDERR MODIFY start */
+//			mdwc->ext_inuse = true;
+/* COORDINATOR Qualcomm_Q01201_PostCS2 BUILDERR MODIFY end */
+			mdwc->vbus_active = false;
+			mdwc->shvbus_usb_force_disconnect = true;
+			ret = size;
+			if (atomic_read(&dwc->in_lpm)) {
+				dev_dbg(mdwc->dev, "%s: calling resume_work\n", __func__);
+				dwc3_resume_work(&mdwc->resume_work);
+			} else {
+				dev_dbg(mdwc->dev, "%s: notifying xceiv event\n", __func__);
+                dwc3_ext_event_notify(mdwc);
+			}
+		}
+	} else if (0 == disconnect) {
+		/* connect */
+		if (true == mdwc->shvbus_usb_force_disconnect) {
+/* COORDINATOR Qualcomm_Q01201_PostCS2 BUILDERR MODIFY start */
+//			mdwc->ext_inuse = false;
+/* COORDINATOR Qualcomm_Q01201_PostCS2 BUILDERR MODIFY end */
+			mdwc->vbus_active = true;
+			mdwc->shvbus_usb_force_disconnect = false;
+			ret = size;
+			if (atomic_read(&dwc->in_lpm)) {
+				dev_dbg(mdwc->dev, "%s: calling resume_work\n", __func__);
+				dwc3_resume_work(&mdwc->resume_work);
+			} else {
+				dev_dbg(mdwc->dev, "%s: notifying xceiv event\n", __func__);
+                dwc3_ext_event_notify(mdwc);
+			}
+		}
+	} else {
+		dev_err(dev, "store_usb_force_disconnect: Invalid parmeter %d\n", disconnect);
+	}
+
+	return ret;
+}
+
+static DEVICE_ATTR(usb_force_disconnect, 0664, show_usb_force_disconnect, store_usb_force_disconnect);
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
+
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+static ssize_t usb_cable_type_show(struct device *dev,
+			struct device_attribute *attr, char *buf)
+{
+	size_t val;
+	char *cable_str[] = {"host", "peripheral", "none"};
+	int cable_type;
+
+	cable_type = dwc3_get_cable_type();
+	val = snprintf(buf, PAGE_SIZE, "%s\n", cable_str[cable_type]);
+
+	return val;
+}
+static DEVICE_ATTR(usb_cable_type, 0444, usb_cable_type_show, NULL);
+
+static ssize_t usb_host_enable_store(struct device *dev,
+			struct device_attribute *attr,
+			const char *buf, size_t size)
+{
+	int value;
+
+	sscanf(buf, "%04x", &value);
+	if (value == 0) {
+		pr_debug("usb host disable\n");
+		if (dwc3_otg_is_usb_host_running(true))
+			dwc3_otg_start_host(the_dwc3_otg, 0);
+	} else if (value == 1) {
+		pr_debug("usb host enable\n");
+	} else {
+		pr_debug("%s:invalid value\n", __func__);
+		return -EINVAL;
+	}
+	atomic_set(&dwc3_usb_host_enable, value);
+	return size;
+}
+
+static ssize_t usb_host_enable_show(struct device *dev,
+			struct device_attribute *attr, char *buf)
+{
+	size_t val;
+	val = snprintf(buf, PAGE_SIZE, "%d\n", (int)atomic_read(&dwc3_usb_host_enable));
+	return val;
+}
+
+static DEVICE_ATTR(usb_host_enable, 0644, usb_host_enable_show, usb_host_enable_store);
+
+static ssize_t usb_host_running_show(struct device *dev,
+			struct device_attribute *attr, char *buf)
+{
+	size_t val;
+
+	if (!the_dwc3_otg)
+		return -ENODEV;
+
+	val = snprintf(buf, PAGE_SIZE, "%d\n", (int)dwc3_otg_is_usb_host_running(true));
+
+	return val;
+}
+
+static DEVICE_ATTR(usb_host_running, S_IRUGO, usb_host_running_show, NULL);
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
+
+#ifdef CONFIG_USB_DWC3_LIMIT_LOCK
+
+void dwc3_otg_limitlock(void)
+{
+	int cpu_id;
+    struct freq_qos_request *req;
+	unsigned int perflock_freq = UINT_MAX;
+	for_each_possible_cpu(cpu_id) {
+		if (cpu_id <= 3)
+			perflock_freq = 940800;
+		if (cpu_id >=  4)
+			perflock_freq = 940800;
+		req = &per_cpu(qos_req_max, cpu_id);
+		freq_qos_update_request(req, perflock_freq);
+		}
+}
+void dwc3_otg_limitunlock(void)
+{
+	int cpu_id;
+    struct freq_qos_request *req;
+	for_each_possible_cpu(cpu_id) {
+		req = &per_cpu(qos_req_max, cpu_id);
+		freq_qos_update_request(req, UINT_MAX);
+		}
+}
+
+static void dwc3_otg_limitlock_init()
+{
+	int cpu_id;
+	struct cpufreq_policy *policy;
+	struct freq_qos_request *req;
+	for_each_possible_cpu(cpu_id) {
+		req = &per_cpu(qos_req_max, cpu_id);
+		policy = cpufreq_cpu_get(cpu_id);
+		if (policy) {
+			freq_qos_add_request(&policy->constraints, req, FREQ_QOS_MAX, policy->max);
+		}
+	}
+}
+
+static void dwc3_otg_limitlock_exit()
+{
+	int cpu_id;
+	struct freq_qos_request *req;
+	for_each_possible_cpu(cpu_id) {
+		req = &per_cpu(qos_req_max, cpu_id);
+		if (req && freq_qos_request_active(req))
+			freq_qos_remove_request(req);
+	}
+}
+
+#endif /* CONFIG_USB_DWC3_LIMIT_LOCK */
 static int dwc3_msm_id_notifier(struct notifier_block *nb,
 	unsigned long event, void *ptr)
 {
@@ -4293,7 +4548,7 @@ static ssize_t orientation_store(struct device *dev,
 	else if (sysfs_streq(buf, "B"))
 		mdwc->orientation_override = PHY_LANE_B;
 	else
-		mdwc->orientation_override = 0;
+		mdwc->orientation_override = ORIENTATION_NONE;
 
 	return count;
 }
@@ -4342,6 +4597,10 @@ static ssize_t mode_store(struct device *dev, struct device_attribute *attr,
 
 static DEVICE_ATTR_RW(mode);
 static void msm_dwc3_perf_vote_work(struct work_struct *w);
+
+#ifdef CONFIG_USB_DWC3_LIMIT_LOCK
+static void dwc3_otg_usb_host_limit_unlock_work(struct work_struct *w);
+#endif /* CONFIG_USB_DWC3_LIMIT_LOCK */
 
 /* This node only shows max speed supported dwc3 and it should be
  * same as what is reported in udc/core.c max_speed node. For current
@@ -4678,6 +4937,10 @@ static int dwc3_msm_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, mdwc);
 	mdwc->dev = &pdev->dev;
 
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	the_dwc3_otg = mdwc;
+	atomic_set(&dwc3_usb_host_enable, 1);
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 	INIT_LIST_HEAD(&mdwc->req_complete_list);
 	INIT_WORK(&mdwc->resume_work, dwc3_resume_work);
 	INIT_WORK(&mdwc->restart_usb_work, dwc3_restart_usb_work);
@@ -4685,6 +4948,15 @@ static int dwc3_msm_probe(struct platform_device *pdev)
 	INIT_DELAYED_WORK(&mdwc->sm_work, dwc3_otg_sm_work);
 	INIT_DELAYED_WORK(&mdwc->perf_vote_work, msm_dwc3_perf_vote_work);
 	INIT_DELAYED_WORK(&mdwc->sdp_check, check_for_sdp_connection);
+#ifdef CONFIG_USB_DWC3_LIMIT_LOCK
+	INIT_DELAYED_WORK(&mdwc->host_limit_unlock, dwc3_otg_usb_host_limit_unlock_work);
+#endif /* CONFIG_USB_DWC3_LIMIT_LOCK */
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	device_create_file(mdwc->dev, &dev_attr_usb_cable_type);
+	device_create_file(mdwc->dev, &dev_attr_usb_host_enable);
+	device_create_file(mdwc->dev, &dev_attr_usb_host_running);
+	device_create_file(mdwc->dev, &dev_attr_usb_force_disconnect);
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 
 	mdwc->dwc3_wq = alloc_ordered_workqueue("dwc3_wq", 0);
 	if (!mdwc->dwc3_wq) {
@@ -5086,6 +5358,10 @@ static int dwc3_msm_probe(struct platform_device *pdev)
 	device_create_file(&pdev->dev, &dev_attr_speed);
 	device_create_file(&pdev->dev, &dev_attr_bus_vote);
 
+#ifdef CONFIG_USB_DWC3_LIMIT_LOCK
+	dwc3_otg_limitlock_init();
+#endif /* CONFIG_USB_DWC3_LIMIT_LOCK */
+
 	return 0;
 
 put_dwc3:
@@ -5150,6 +5426,19 @@ static int dwc3_msm_remove(struct platform_device *pdev)
 	dbg_event(0xFF, "Remov put", 0);
 	platform_device_put(mdwc->dwc3);
 	of_platform_depopulate(&pdev->dev);
+
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	device_remove_file(mdwc->dev, &dev_attr_usb_force_disconnect);
+	device_remove_file(mdwc->dev, &dev_attr_usb_host_enable);
+	device_remove_file(mdwc->dev, &dev_attr_usb_host_running);
+	device_remove_file(mdwc->dev, &dev_attr_usb_cable_type);
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
+#ifdef CONFIG_USB_DWC3_LIMIT_LOCK
+	dwc3_otg_limitlock_exit();
+#endif /* CONFIG_USB_DWC3_LIMIT_LOCK */
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	the_dwc3_otg = NULL;
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 
 	pm_runtime_disable(mdwc->dev);
 	pm_runtime_barrier(mdwc->dev);
@@ -5291,6 +5580,13 @@ static void msm_dwc3_perf_vote_work(struct work_struct *w)
 
 #define VBUS_REG_CHECK_DELAY	(msecs_to_jiffies(1000))
 
+#ifdef CONFIG_USB_DWC3_LIMIT_LOCK
+static void dwc3_otg_usb_host_limit_unlock_work(struct work_struct *w)
+{
+	dwc3_otg_is_usb_host_running(true);
+}
+#endif /* CONFIG_USB_DWC3_LIMIT_LOCK */
+
 /**
  * dwc3_otg_start_host -  helper function for starting/stopping the host
  * controller driver.
@@ -5304,6 +5600,11 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 {
 	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
 	int ret = 0;
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	char *connected[2]    = {"USBHOST=CONNECTED", NULL};
+	char *disconnected[2] = {"USBHOST=DISCONNECTED", NULL};
+	char *host_disable[2] = {"USBHOST=DISABLE", NULL};
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 
 	/*
 	 * The vbus_reg pointer could have multiple values
@@ -5329,7 +5630,23 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 		pm_runtime_get_sync(mdwc->dev);
 		dbg_event(0xFF, "StrtHost gync",
 			atomic_read(&mdwc->dev->power.usage_count));
-		redriver_notify_connect(mdwc->ss_redriver_node);
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+		kobject_uevent_env(&mdwc->dev->kobj, KOBJ_CHANGE, connected);
+		dev_info(mdwc->dev, "sent host uevent %s \n", connected[0]);
+
+		if (atomic_read(&dwc3_usb_host_enable) == 0) {
+			kobject_uevent_env(&mdwc->dev->kobj, KOBJ_CHANGE, host_disable);
+			dev_info(mdwc->dev, "sent host uevent %s \n", host_disable[0]);
+			return -EPERM;
+		}
+
+#ifdef CONFIG_USB_DWC3_LIMIT_LOCK
+		schedule_delayed_work(&mdwc->host_limit_unlock, HZ);
+		dwc3_otg_limitlock();
+		msleep(200);
+#endif /* CONFIG_USB_DWC3_LIMIT_LOCK */
+
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 		if (dwc->maximum_speed >= USB_SPEED_SUPER) {
 			dwc3_msm_set_ssphy_flags(mdwc, PHY_HOST_MODE);
 			usb_phy_notify_connect(mdwc->ss_phy,
@@ -5428,7 +5745,20 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 				msecs_to_jiffies(1000 * PM_QOS_SAMPLE_SEC));
 	} else {
 		dev_dbg(mdwc->dev, "%s: turn off host\n", __func__);
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+		if (atomic_read(&dwc3_usb_host_enable) == 0)
+			return 0;
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+		kobject_uevent_env(&mdwc->dev->kobj, KOBJ_CHANGE, disconnected);
+		dev_info(mdwc->dev, "sent host uevent %s \n", disconnected[0]);
 
+#ifdef CONFIG_USB_DWC3_LIMIT_LOCK
+		cancel_delayed_work_sync(&mdwc->host_limit_unlock);
+		dwc3_otg_limitunlock();
+#endif /* CONFIG_USB_DWC3_LIMIT_LOCK */
+
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 		if (!IS_ERR_OR_NULL(mdwc->vbus_reg))
 			ret = regulator_disable(mdwc->vbus_reg);
 		if (ret) {
@@ -5438,6 +5768,12 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 
 		cancel_delayed_work_sync(&mdwc->perf_vote_work);
 		msm_dwc3_perf_vote_update(mdwc, false);
+#ifdef CONFIG_USB_DWC3_SH_CUST
+		if (mdwc->pm_qos_req_dma.pm_qos_class == 0) {
+			dev_info(mdwc->dev, "qos reques has been removed!\n");
+			return 0;
+		}
+#endif /* CONFIG_USB_DWC3_SH_CUST */
 		pm_qos_remove_request(&mdwc->pm_qos_req_dma);
 
 		pm_runtime_get_sync(mdwc->dev);
@@ -5452,7 +5788,6 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 					USB_SPEED_SUPER);
 			mdwc->ss_phy->flags &= ~PHY_USB_DP_CONCURRENT_MODE;
 		}
-		redriver_notify_disconnect(mdwc->ss_redriver_node);
 
 		dwc3_msm_clear_ssphy_flags(mdwc, PHY_HOST_MODE);
 		dwc3_msm_clear_hsphy_flags(mdwc, PHY_HOST_MODE);
@@ -5520,7 +5855,6 @@ static int dwc3_otg_start_peripheral(struct dwc3_msm *mdwc, int on)
 					__func__, dwc->gadget.name);
 
 		dwc3_override_vbus_status(mdwc, true);
-		redriver_notify_connect(mdwc->ss_redriver_node);
 		usb_phy_notify_connect(mdwc->hs_phy, USB_SPEED_HIGH);
 		usb_phy_notify_connect(mdwc->ss_phy, USB_SPEED_SUPER);
 
@@ -5571,7 +5905,6 @@ static int dwc3_otg_start_peripheral(struct dwc3_msm *mdwc, int on)
 		dwc->err_evt_seen = false;
 		usb_phy_notify_disconnect(mdwc->hs_phy, USB_SPEED_HIGH);
 		usb_phy_notify_disconnect(mdwc->ss_phy, USB_SPEED_SUPER);
-		redriver_notify_disconnect(mdwc->ss_redriver_node);
 		mdwc->ss_phy->flags &= ~PHY_USB_DP_CONCURRENT_MODE;
 		dwc3_override_vbus_status(mdwc, false);
 		dwc3_msm_write_reg_field(mdwc->base, DWC3_GUSB3PIPECTL(0),
@@ -5726,6 +6059,10 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 	}
 
 	state = dwc3_drd_state_string(mdwc->drd_state);
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	dev_info(mdwc->dev, "%s state inputs:%ld\n",
+			state, mdwc->inputs);
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 	dev_dbg(mdwc->dev, "%s state\n", state);
 	dbg_event(0xFF, state, 0);
 
@@ -5899,6 +6236,9 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 	if (work)
 		queue_delayed_work(mdwc->sm_usb_wq, &mdwc->sm_work, delay);
 
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	dwc3_otg_change_cable_notify();
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 ret:
 	return;
 }

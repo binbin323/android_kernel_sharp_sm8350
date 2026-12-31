@@ -199,6 +199,16 @@ temp_show(struct device *dev, struct device_attribute *attr, char *buf)
 	return sprintf(buf, "%d\n", temperature);
 }
 
+#ifdef CONFIG_BATTERY_SHARP
+static ssize_t
+debug_temp_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct thermal_zone_device *tz = to_thermal_zone(dev);
+
+	return sprintf(buf, "%d\n", tz->debug_temperature);
+}
+#endif /* CONFIG_BATTERY_SHARP */
+
 static ssize_t
 mode_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
@@ -240,6 +250,27 @@ static int thermal_zone_device_clear(struct thermal_zone_device *tz)
 	return ret;
 }
 #endif
+
+#ifdef CONFIG_BATTERY_SHARP
+static ssize_t
+debug_temp_store(struct device *dev, struct device_attribute *attr,
+	   const char *buf, size_t count)
+{
+	struct thermal_zone_device *tz = to_thermal_zone(dev);
+	int temperature;
+
+	if (kstrtoint(buf, 10, &temperature))
+		return -EINVAL;
+
+	mutex_lock(&tz->lock);
+	tz->debug_temperature = temperature;
+	mutex_unlock(&tz->lock);
+
+	thermal_zone_device_update(tz, THERMAL_EVENT_UNSPECIFIED);
+
+	return count;
+}
+#endif /* CONFIG_BATTERY_SHARP */
 
 static ssize_t
 mode_store(struct device *dev, struct device_attribute *attr,
@@ -576,6 +607,9 @@ create_s32_tzp_attr(offset);
  * All the attributes created for tzp (create_s32_tzp_attr) also are always
  * present on the sysfs interface.
  */
+#ifdef CONFIG_BATTERY_SHARP
+static DEVICE_ATTR_RW(debug_temp);
+#endif /* CONFIG_BATTERY_SHARP */
 static DEVICE_ATTR_RO(type);
 #if IS_ENABLED(CONFIG_QTI_THERMAL)
 static DEVICE_ATTR_RO(config);
@@ -596,6 +630,9 @@ static struct attribute *thermal_zone_dev_attrs[] = {
 	&dev_attr_config.attr,
 #endif
 	&dev_attr_temp.attr,
+#ifdef CONFIG_BATTERY_SHARP
+	&dev_attr_debug_temp.attr,
+#endif /* CONFIG_BATTERY_SHARP */
 #if (IS_ENABLED(CONFIG_THERMAL_EMULATION))
 	&dev_attr_emul_temp.attr,
 #endif

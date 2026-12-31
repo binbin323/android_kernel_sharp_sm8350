@@ -125,10 +125,14 @@ static int exfat_set_vol_flags(struct super_block *sb, unsigned short new_flags)
 		sync = false;
 
 	set_buffer_uptodate(sbi->boot_bh);
-	mark_buffer_dirty(sbi->boot_bh);
 
-	if (sync)
+	if (sync) {
+		mark_buffer_dirty(sbi->boot_bh);
 		sync_dirty_buffer(sbi->boot_bh);
+	} else {
+		mark_buffer_dirty_sync(sbi->boot_bh);
+	}
+
 	return 0;
 }
 

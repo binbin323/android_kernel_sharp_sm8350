@@ -1426,6 +1426,10 @@ struct dwc3 {
 	wait_queue_head_t	wait_linkstate;
 	struct work_struct	remote_wakeup_work;
 	bool			dual_port;
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	/* force full-speed enable */
+	unsigned long           fs_connect_enable;
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 };
 
 #define INCRX_BURST_MODE 0

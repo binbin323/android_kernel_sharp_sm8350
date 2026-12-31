@@ -26,6 +26,14 @@
 #include <linux/uaccess.h>
 #include <linux/qpnp/qpnp-pbs.h>
 
+#ifdef CONFIG_INPUT_QTI_SHARP_HAPTICS
+#include <linux/notifier.h>
+#include <linux/leds-qpnp-haptics.h>
+#ifdef CONFIG_SHARP_SHTERM
+#include <misc/shterm_k.h>
+#endif /* CONFIG_SHARP_SHTERM */
+#endif /* CONFIG_INPUT_QTI_SHARP_HAPTICS */
+
 /* status register definitions in HAPTICS_CFG module */
 #define HAP_CFG_REVISION2_REG			0x01
 #define HAP_CFG_V1				0x1
@@ -73,6 +81,7 @@
 #define DRV_SLEW_RATE_MASK			GENMASK(2, 0)
 
 #define HAP_CFG_VMAX_REG			0x48
+#define VMAX_STEP_MV                            50
 #define VMAX_HV_STEP_MV				50
 #define VMAX_MV_STEP_MV				32
 #define MAX_VMAX_MV				11000
@@ -291,6 +300,23 @@
 #define HAP_BOOST_CLAMP_5V_REG_OFFSET(chip)	\
 	((chip)->hbst_revision == HAP_BOOST_V0P0 ? \
 	 HAP_BOOST_V0P0_CLAMP_REG : HAP_BOOST_V0P1_CLAMP_REG)
+
+#ifdef CONFIG_INPUT_QTI_SHARP_HAPTICS
+#define HAP_LRA_AUTO_RES_PARAM  0x24
+#define HAP_VMAX_MIN_REG        (VMAX_STEP_MV / VMAX_STEP_MV)
+#define HAP_VMAX_MAX_REG        (MAX_VMAX_MV / VMAX_STEP_MV)
+#ifdef CONFIG_SHARP_BOOT
+
+#define SMEM_ID_VENDOR0 134
+
+#define SH_SMEM_COMMON_SIZE 30720
+#define	SH_BOOT_D      0x40
+#define	SH_BOOT_F_F    0x44
+#define SH_BOOT_NORMAL 0xFFFF
+
+static bool qti_hap_set_smem_param = false;
+#endif /* CONFIG_SHARP_BOOT */
+#endif /* CONFIG_INPUT_QTI_SHARP_HAPTICS */
 
 enum hap_status_sel_v2 {
 	CAL_TLRA_CL_STS = 0x00,
@@ -529,12 +555,31 @@ struct haptics_chip {
 	bool				clamp_at_5v;
 	bool				hpwr_vreg_enabled;
 	bool				is_hv_haptics;
+#ifdef CONFIG_INPUT_QTI_SHARP_HAPTICS
+	u8 auto_res_reg;
+	u8 vmax_reg;
+#endif /* CONFIG_INPUT_QTI_SHARP_HAPTICS */
 };
 
 struct haptics_reg_info {
 	u8 addr;
 	u8 val;
 };
+
+#ifdef CONFIG_INPUT_QTI_SHARP_HAPTICS
+static BLOCKING_NOTIFIER_HEAD(qpnp_hap_notifier_list);
+int qpnp_hap_register_notifier(struct notifier_block *nb)
+{
+	return blocking_notifier_chain_register(&qpnp_hap_notifier_list, nb);
+}
+EXPORT_SYMBOL(qpnp_hap_register_notifier);
+
+int qpnp_hap_unregister_notifier(struct notifier_block *nb)
+{
+	return blocking_notifier_chain_unregister(&qpnp_hap_notifier_list, nb);
+}
+EXPORT_SYMBOL(qpnp_hap_unregister_notifier);
+#endif /* CONFIG_INPUT_QTI_SHARP_HAPTICS */
 
 static inline int get_max_fifo_samples(struct haptics_chip *chip)
 {
@@ -654,6 +699,75 @@ static int haptics_masked_write(struct haptics_chip *chip,
 
 	return rc;
 }
+
+#ifdef CONFIG_INPUT_QTI_SHARP_HAPTICS
+#ifdef CONFIG_SHARP_BOOT
+int              shdiag_vib_param[9];
+extern int              sh_boot_mode;
+
+static int __init get_shdiag_vib_param(char *str)
+{
+	get_option(&str, &shdiag_vib_param[0]);
+
+	return 1;
+}
+
+__setup("androidboot.vibinfo=", get_shdiag_vib_param);
+
+static int qti_haptics_smem_config(struct haptics_chip *chip)
+{
+	int rc = 0;
+	int i;
+	u8 param[4];
+
+	for (i=0; i<4; i++) {
+		param[i] = (u8)shdiag_vib_param[i];
+		dev_dbg(chip->dev, "[qpnp_hap]smem param[%d]:0x%02X, ", i, param[i]);
+	}
+	dev_dbg(chip->dev, "\n");
+
+	if (!param[0] && !param[1] && !param[2] && !param[3]) {
+		dev_dbg(chip->dev, "[qpnp_hap]org_param write, qti_hap_set_smem_param:%d\n", qti_hap_set_smem_param);
+		if (qti_hap_set_smem_param) {
+			rc = haptics_write(chip, chip->cfg_addr_base, HAP_CFG_AUTORES_CFG_REG, &chip->auto_res_reg, 1);
+			if (rc) {
+				dev_err(chip->dev, "[qpnp_hap]QPNP_HAP_LRA_AUTO_RES_REG org_param write err rc:%d\n", rc);
+				return rc;
+			}
+			rc = haptics_write(chip, chip->cfg_addr_base, HAP_CFG_VMAX_REG, &chip->vmax_reg, 1);
+			if (rc){
+				dev_err(chip->dev, "[qpnp_hap]QPNP_HAP_VMAX_REG org_param write err rc:%d\n", rc);
+				return rc;
+			}
+			qti_hap_set_smem_param = false;
+		}
+	} else {
+		dev_dbg(chip->dev, "[qpnp_hap]smem_param write\n");
+		qti_hap_set_smem_param = true;
+
+		if ((param[0] == 0) || (param[0] == HAP_LRA_AUTO_RES_PARAM)) {
+			rc = haptics_write(chip, chip->cfg_addr_base, HAP_CFG_AUTORES_CFG_REG, &param[0], 1);
+			if (rc) {
+				dev_err(chip->dev, "[qpnp_hap]QPNP_HAP_LRA_AUTO_RES_REG smem_param write err rc:%d\n", rc);
+				return rc;
+			}
+		} else {
+			dev_err(chip->dev, "[qpnp_hap]QPNP_HAP_LRA_AUTO_RES_REG smem_param write param err param:0x%02x\n", rc);
+		}
+		if ((param[1] >= HAP_VMAX_MIN_REG) && (param[1] <= HAP_VMAX_MAX_REG)) {
+			rc = haptics_write(chip, chip->cfg_addr_base, HAP_CFG_VMAX_REG, &param[1], 1);
+			if (rc) {
+				dev_err(chip->dev, "[qpnp_hap]QPNP_HAP_VMAX_REG smem_param write err rc:%d\n", rc);
+				return rc;
+			}
+		} else {
+			dev_err(chip->dev, "[qpnp_hap]QPNP_HAP_VMAX_REG smem_param write param err param:0x%02x\n", rc);
+		}
+	}
+	return rc;
+}
+#endif /* CONFIG_SHARP_BOOT */
+#endif /* CONFIG_INPUT_QTI_SHARP_HAPTICS */
 
 static void __dump_effects(struct haptics_chip *chip)
 {
@@ -1519,6 +1633,22 @@ static int haptics_enable_play(struct haptics_chip *chip, bool en)
 	if (en)
 		val |= PLAY_EN_BIT;
 
+#ifdef CONFIG_INPUT_QTI_SHARP_HAPTICS
+	if (en) {
+		blocking_notifier_call_chain(&qpnp_hap_notifier_list, QPNP_HAP_VIB_START, NULL);
+
+#ifdef CONFIG_SHARP_SHTERM
+		shterm_k_set_info(SHTERM_INFO_VIB, 1);
+#endif /* CONFIG_SHARP_SHTERM */
+	} else {
+#ifdef CONFIG_SHARP_SHTERM
+		shterm_k_set_info(SHTERM_INFO_VIB, 0);
+#endif /* CONFIG_SHARP_SHTERM */
+
+		blocking_notifier_call_chain(&qpnp_hap_notifier_list, QPNP_HAP_VIB_STOP, NULL);
+	}
+#endif /* CONFIG_INPUT_QTI_SHARP_HAPTICS */
+
 	rc = haptics_write(chip, chip->cfg_addr_base,
 			HAP_CFG_SPMI_PLAY_REG, &val, 1);
 	if (rc < 0) {
@@ -2227,7 +2357,7 @@ static int haptics_load_custom_effect(struct haptics_chip *chip,
 
 	play->effect = chip->custom_effect;
 	play->brake = NULL;
-	play->vmax_mv = (magnitude * chip->custom_effect->vmax_mv) / 0x7fff;
+	play->vmax_mv = chip->custom_effect->vmax_mv;
 	/* Toggle HAPTICS_EN for a clear start point of FIFO playing */
 	rc = haptics_toggle_module_enable(chip);
 	if (rc < 0)
@@ -2306,7 +2436,7 @@ static int haptics_load_periodic_effect(struct haptics_chip *chip,
 		goto unlock;
 	}
 
-	play->vmax_mv = (magnitude * chip->effects[i].vmax_mv) / 0x7fff;
+	play->vmax_mv = chip->effects[i].vmax_mv;
 	rc = haptics_load_predefined_effect(chip, &chip->effects[i]);
 	if (rc < 0) {
 		dev_err(chip->dev, "Play predefined effect%d failed, rc=%d\n",
@@ -2412,6 +2542,18 @@ static int haptics_upload_effect(struct input_dev *dev,
 				effect->type);
 		return -EINVAL;
 	}
+
+#ifdef CONFIG_INPUT_QTI_SHARP_HAPTICS
+#ifdef CONFIG_SHARP_BOOT
+	if ((sh_boot_mode == SH_BOOT_D) || (sh_boot_mode == SH_BOOT_F_F)) {
+		rc = qti_haptics_smem_config(chip);
+		if (rc < 0) {
+			dev_err(chip->dev, "smem config failed, rc=%d\n", rc);
+			return rc;
+		}
+	}
+#endif /* CONFIG_SHARP_BOOT */
+#endif /* CONFIG_INPUT_QTI_SHARP_HAPTICS */
 
 	rc = haptics_enable_hpwr_vreg(chip, true);
 	if (rc < 0) {
@@ -2584,20 +2726,30 @@ static int haptics_store_cl_brake_settings(struct haptics_chip *chip)
 static int haptics_config_openloop_lra_period(struct haptics_chip *chip,
 							u32 t_lra_us)
 {
+#ifdef CONFIG_INPUT_QTI_SHARP_HAPTICS
+        u8 shval;
+#else
 	u32 tmp;
 	u8 val[2];
+#endif /* CONFIG_INPUT_QTI_SHARP_HAPTICS */
 	int rc;
 
 	rc = haptics_adjust_lra_period(chip, &t_lra_us);
 	if (rc < 0)
 		return rc;
 
+#ifdef CONFIG_INPUT_QTI_SHARP_HAPTICS
+	shval = 0x03;
+        return haptics_write(chip, chip->cfg_addr_base,
+                               HAP_CFG_TLRA_OL_HIGH_REG, &shval, 1);
+#else
 	tmp = t_lra_us / TLRA_STEP_US;
 	val[0] = (tmp >> 8) & TLRA_OL_MSB_MASK;
 	val[1] = tmp & TLRA_OL_LSB_MASK;
 
 	return haptics_write(chip, chip->cfg_addr_base,
 			HAP_CFG_TLRA_OL_HIGH_REG, val, 2);
+#endif /* CONFIG_INPUT_QTI_SHARP_HAPTICS */
 }
 
 static int haptics_config_wa(struct haptics_chip *chip)
@@ -2761,6 +2913,11 @@ static int haptics_hw_init(struct haptics_chip *chip)
 			return rc;
 		}
 	}
+
+#ifdef CONFIG_INPUT_QTI_SHARP_HAPTICS
+	chip->auto_res_reg = chip->effects->auto_res_disable;
+	chip->vmax_reg     = (config->vmax_mv / VMAX_STEP_MV);
+#endif /* CONFIG_INPUT_QTI_SHARP_HAPTICS */
 
 	return rc;
 }
@@ -4588,6 +4745,9 @@ static int haptics_probe(struct platform_device *pdev)
 	struct input_dev *input_dev;
 	struct ff_device *ff_dev;
 	int rc, count;
+#ifdef CONFIG_INPUT_QTI_SHARP_HAPTICS
+       u8 shval;
+#endif /* CONFIG_INPUT_QTI_SHARP_HAPTICS */
 
 	chip = devm_kzalloc(&pdev->dev, sizeof(*chip), GFP_KERNEL);
 	if (!chip)
@@ -4693,6 +4853,14 @@ static int haptics_probe(struct platform_device *pdev)
 		dev_err(chip->dev, "register hap_class failed, rc=%d\n");
 		goto destroy_ff;
 	}
+
+#ifdef CONFIG_INPUT_QTI_SHARP_HAPTICS
+       shval = 0x65;
+       rc = haptics_write(chip, chip->cfg_addr_base,
+                               HAP_CFG_TLRA_OL_LOW_REG, &shval, 1);
+	if (rc < 0)
+		return rc;
+#endif /* CONFIG_INPUT_QTI_SHARP_HAPTICS */
 
 #ifdef CONFIG_DEBUG_FS
 	rc = haptics_create_debugfs(chip);

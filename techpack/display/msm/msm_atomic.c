@@ -504,6 +504,23 @@ static void complete_commit(struct msm_commit *c)
 
 	drm_atomic_helper_wait_for_fences(dev, state, false);
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00003 */
+	if ((priv != NULL) && (priv->upper_unit_is_connected == DRM_UPPER_UNIT_IS_NOT_CONNECTED)) {
+		int i;
+		struct drm_crtc *crtc;
+		struct drm_crtc_state *old_crtc_state;
+
+		DRM_DEBUG_ATOMIC("%s: upper unit is not connected\n", __func__);
+
+		for_each_old_crtc_in_state(state, crtc, old_crtc_state, i) {
+			DRM_DEBUG_ATOMIC("%s:crtc->index=%d,%d\n", __func__, crtc->index, crtc->base.id);
+			if (drm_crtc_index(crtc) == 0) {
+				goto exit;
+			}
+		}
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	kms->funcs->prepare_commit(kms, state);
 
 	msm_atomic_helper_commit_modeset_disables(dev, state);
@@ -531,6 +548,10 @@ static void complete_commit(struct msm_commit *c)
 	drm_atomic_helper_cleanup_planes(dev, state);
 
 	kms->funcs->complete_commit(kms, state);
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00003 */
+exit:
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	drm_atomic_state_put(state);
 

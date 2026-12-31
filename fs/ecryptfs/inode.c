@@ -21,6 +21,8 @@
 #include <asm/unaligned.h>
 #include "ecryptfs_kernel.h"
 
+#define ECRYPTFS_INFO_FILE_FOR_SD ".EfsSdEncryptInfo"
+
 static struct dentry *lock_parent(struct dentry *dentry)
 {
 	struct dentry *dir;
@@ -131,6 +133,15 @@ static int ecryptfs_do_unlink(struct inode *dir, struct dentry *dentry,
 	struct dentry *lower_dir_dentry;
 	struct inode *lower_dir_inode;
 	int rc;
+	struct ecryptfs_mount_crypt_stat *mount_crypt_stat;
+
+	mount_crypt_stat = &ecryptfs_superblock_to_private(
+				dentry->d_sb)->mount_crypt_stat;
+	if (mount_crypt_stat->flags & ECRYPTFS_INFO_FILE_LOCK) {
+		if (!strcasecmp(dentry->d_name.name, ECRYPTFS_INFO_FILE_FOR_SD)) {
+			return -EACCES;
+		}
+	}
 
 	lower_dir_dentry = ecryptfs_dentry_to_lower(dentry->d_parent);
 	lower_dir_inode = d_inode(lower_dir_dentry);
@@ -259,6 +270,15 @@ ecryptfs_create(struct inode *directory_inode, struct dentry *ecryptfs_dentry,
 {
 	struct inode *ecryptfs_inode;
 	int rc;
+	struct ecryptfs_mount_crypt_stat *mount_crypt_stat;
+
+	mount_crypt_stat = &ecryptfs_superblock_to_private(
+				ecryptfs_dentry->d_sb)->mount_crypt_stat;
+	if (mount_crypt_stat->flags & ECRYPTFS_INFO_FILE_LOCK) {
+		if (!strcasecmp(ecryptfs_dentry->d_name.name, ECRYPTFS_INFO_FILE_FOR_SD)) {
+			return -EACCES;
+		}
+	}
 
 	ecryptfs_inode = ecryptfs_do_create(directory_inode, ecryptfs_dentry,
 					    mode);
@@ -590,9 +610,19 @@ ecryptfs_rename(struct inode *old_dir, struct dentry *old_dentry,
 	struct dentry *lower_new_dir_dentry;
 	struct dentry *trap;
 	struct inode *target_inode;
+	struct ecryptfs_mount_crypt_stat *mount_crypt_stat;
 
 	if (flags)
 		return -EINVAL;
+
+	mount_crypt_stat = &ecryptfs_superblock_to_private(
+				old_dentry->d_sb)->mount_crypt_stat;
+	if (mount_crypt_stat->flags & ECRYPTFS_INFO_FILE_LOCK) {
+		if (!strcasecmp(old_dentry->d_name.name, ECRYPTFS_INFO_FILE_FOR_SD)
+			|| !strcasecmp(new_dentry->d_name.name, ECRYPTFS_INFO_FILE_FOR_SD)) {
+			return -EACCES;
+		}
+	}
 
 	lower_old_dir_dentry = ecryptfs_dentry_to_lower(old_dentry->d_parent);
 	lower_new_dir_dentry = ecryptfs_dentry_to_lower(new_dentry->d_parent);
@@ -887,6 +917,15 @@ static int ecryptfs_setattr(struct dentry *dentry, struct iattr *ia)
 	struct inode *inode;
 	struct inode *lower_inode;
 	struct ecryptfs_crypt_stat *crypt_stat;
+	struct ecryptfs_mount_crypt_stat *mount_crypt_stat;
+
+	mount_crypt_stat = &ecryptfs_superblock_to_private(
+				dentry->d_sb)->mount_crypt_stat;
+	if (mount_crypt_stat->flags & ECRYPTFS_INFO_FILE_LOCK) {
+		if (!strcasecmp(dentry->d_name.name, ECRYPTFS_INFO_FILE_FOR_SD)) {
+			return -EACCES;
+		}
+	}
 
 	crypt_stat = &ecryptfs_inode_to_private(d_inode(dentry))->crypt_stat;
 	if (!(crypt_stat->flags & ECRYPTFS_STRUCT_INITIALIZED)) {
@@ -932,6 +971,11 @@ static int ecryptfs_setattr(struct dentry *dentry, struct iattr *ia)
 		}
 	}
 	mutex_unlock(&crypt_stat->cs_mutex);
+
+	/* Allow touch updating timestamps. A previous permission check ensures
+	 * we have write access. Changes to mode, owner, and group are ignored
+	 */
+	ia->ia_valid |= ATTR_FORCE;
 
 	rc = setattr_prepare(dentry, ia);
 	if (rc)

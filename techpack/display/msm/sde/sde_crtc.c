@@ -1,4 +1,5 @@
 /*
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2014-2021 The Linux Foundation. All rights reserved.
  * Copyright (C) 2013 Red Hat
  * Author: Rob Clark <robdclark@gmail.com>
@@ -3477,6 +3478,7 @@ static void sde_crtc_destroy_state(struct drm_crtc *crtc,
 	struct sde_crtc_state *cstate;
 	struct drm_encoder *enc;
 	struct sde_kms *sde_kms;
+	u32 encoder_mask;
 
 	if (!crtc || !state) {
 		SDE_ERROR("invalid argument(s)\n");
@@ -3492,9 +3494,11 @@ static void sde_crtc_destroy_state(struct drm_crtc *crtc,
 		return;
 	}
 
-	SDE_DEBUG("crtc%d\n", crtc->base.id);
+	encoder_mask = state->encoder_mask ? state->encoder_mask :
+				crtc->state->encoder_mask;
+	SDE_DEBUG("crtc%d\n, encoder_mask=%d", crtc->base.id, encoder_mask);
 
-	drm_for_each_encoder_mask(enc, crtc->dev, state->encoder_mask)
+	drm_for_each_encoder_mask(enc, crtc->dev, encoder_mask)
 		sde_rm_release(&sde_kms->rm, enc, true);
 
 	__drm_atomic_helper_crtc_destroy_state(state);
@@ -3646,8 +3650,13 @@ int sde_crtc_reset_hw(struct drm_crtc *crtc, struct drm_crtc_state *old_state,
 	 * Early out if simple ctl reset succeeded or reset is
 	 * being performed after timeout
 	 */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00057 */
+	if (i == sde_crtc->num_ctls)
+ 		return 0;
+#else /* CONFIG_SHARP_DISPLAY */
 	if (i == sde_crtc->num_ctls || crtc->state == old_state)
 		return 0;
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	SDE_DEBUG("crtc%d: issuing hard reset\n", DRMID(crtc));
 
@@ -3705,6 +3714,10 @@ int sde_crtc_reset_hw(struct drm_crtc *crtc, struct drm_crtc_state *old_state,
 			sde_encoder_kickoff(encoder, false, true);
 	}
 
+#ifndef CONFIG_SHARP_DISPLAY /* CUST_ID_00057 */
+	sde_kms_update_recovery_mask(_sde_crtc_get_kms(crtc),
+			crtc, false);
+#endif /* CONFIG_SHARP_DISPLAY */
 	/* panic the device if VBIF is not in good state */
 	return !recovery_events ? 0 : -EAGAIN;
 }
@@ -3780,6 +3793,10 @@ void sde_crtc_commit_kickoff(struct drm_crtc *crtc,
 						params.recovery_events_enabled))
 			is_error = true;
 		sde_crtc->needs_hw_reset = false;
+#ifndef CONFIG_SHARP_DISPLAY /* CUST_ID_00057 */
+	} else {
+		sde_kms_update_recovery_mask(sde_kms, crtc, false);
+#endif /* CONFIG_SHARP_DISPLAY */
 	}
 
 	sde_crtc_calc_fps(sde_crtc);
@@ -5004,6 +5021,13 @@ static int sde_crtc_atomic_check(struct drm_crtc *crtc,
 		SDE_ERROR("invalid crtc\n");
 		return -EINVAL;
 	}
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00020 */
+	if (state && state->active_changed) {
+		SDE_INFO("PANEL(%d) %s request.\n",
+				crtc->index, (state->active ? "ON" : "OFF"));
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	dev = crtc->dev;
 	sde_crtc = to_sde_crtc(crtc);

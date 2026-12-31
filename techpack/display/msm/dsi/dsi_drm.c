@@ -12,6 +12,12 @@
 #include "dsi_drm.h"
 #include "sde_trace.h"
 #include "sde_dbg.h"
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00040 */
+#include "../sharp/drm_cmn.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+#include "../sharp/drm_oneshot.h"
+#endif /* CONFIG_SHARP_DISPLAY */
 
 #define to_dsi_bridge(x)     container_of((x), struct dsi_bridge, base)
 #define to_dsi_state(x)      container_of((x), struct dsi_connector_state, base)
@@ -49,7 +55,15 @@ static void convert_to_dsi_mode(const struct drm_display_mode *drm_mode,
 	dsi_mode->timing.v_front_porch = drm_mode->vsync_start -
 					 drm_mode->vdisplay;
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00040 */
+	if (dsi_mode->timing.h_skew) {
+		dsi_mode->timing.refresh_rate = 120;
+	} else {
+		dsi_mode->timing.refresh_rate = drm_mode->vrefresh;
+	}
+#else
 	dsi_mode->timing.refresh_rate = drm_mode->vrefresh;
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	dsi_mode->pixel_clk_khz = drm_mode->clock;
 
@@ -62,6 +76,9 @@ static void convert_to_dsi_mode(const struct drm_display_mode *drm_mode,
 		dsi_mode->timing.vdc_enabled = dsi_mode->priv_info->vdc_enabled;
 		dsi_mode->timing.vdc = &dsi_mode->priv_info->vdc;
 		dsi_mode->timing.pclk_scale = dsi_mode->priv_info->pclk_scale;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00024 */
+		dsi_mode->timing.mipiclkhalf = dsi_mode->priv_info->mipiclkhalf;
+#endif /* CONFIG_SHARP_DISPLAY */
 	}
 
 	if (msm_is_mode_seamless(drm_mode))
@@ -112,7 +129,15 @@ void dsi_convert_to_drm_mode(const struct dsi_display_mode *dsi_mode,
 			      dsi_mode->timing.v_sync_width;
 	drm_mode->vtotal = drm_mode->vsync_end + dsi_mode->timing.v_back_porch;
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00040 */
+	if (dsi_mode->timing.h_skew) {
+		drm_mode->vrefresh = dsi_mode->timing.h_skew;
+	} else {
+		drm_mode->vrefresh = dsi_mode->timing.refresh_rate;
+	}
+#else
 	drm_mode->vrefresh = dsi_mode->timing.refresh_rate;
+#endif /* CONFIG_SHARP_DISPLAY */
 	drm_mode->clock = dsi_mode->pixel_clk_khz;
 
 	drm_mode->private = (int *)dsi_mode->priv_info;
@@ -179,7 +204,9 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 		return;
 	}
 
+#ifndef CONFIG_SHARP_DISPLAY /* CUST_ID_00055 */
 	atomic_set(&c_bridge->display->panel->esd_recovery_pending, 0);
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	/* By this point mode should have been validated through mode_fixup */
 	rc = dsi_display_set_mode(c_bridge->display,
@@ -390,6 +417,9 @@ static bool dsi_bridge_mode_fixup(struct drm_bridge *bridge,
 	dsi_mode.dsi_mode_flags = panel_dsi_mode->dsi_mode_flags;
 	dsi_mode.timing.dsc_enabled = dsi_mode.priv_info->dsc_enabled;
 	dsi_mode.timing.dsc = &dsi_mode.priv_info->dsc;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00024 */
+	dsi_mode.timing.mipiclkhalf = dsi_mode.priv_info->mipiclkhalf;
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	rc = dsi_display_validate_mode(c_bridge->display, &dsi_mode,
 			DSI_VALIDATE_FLAG_ALLOW_ADJUST);
@@ -502,7 +532,11 @@ u64 dsi_drm_find_bit_clk_rate(void *display,
 		if ((dsi_mode->timing.v_active == drm_mode->vdisplay) &&
 		    (dsi_mode->timing.h_active == drm_mode->hdisplay) &&
 		    (dsi_mode->pixel_clk_khz == drm_mode->clock) &&
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00040 */
+		    (dsi_mode->timing.h_skew == drm_mode->hskew)) {
+#else
 		    (dsi_mode->timing.refresh_rate == drm_mode->vrefresh)) {
+#endif /* CONFIG_SHARP_DISPLAY */
 			bit_clk_rate = dsi_mode->timing.clk_rate_hz;
 			break;
 		}
@@ -1009,12 +1043,31 @@ int dsi_conn_pre_kickoff(struct drm_connector *connector,
 		void *display,
 		struct msm_display_kickoff_params *params)
 {
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+	int rc = 0;
+	struct sde_connector *c_conn = NULL;
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	if (!connector || !display || !params) {
 		DSI_ERR("Invalid params\n");
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+	c_conn = to_sde_connector(connector);
+	if (!c_conn) {
+		DSI_ERR("Invalid params\n");
+		return -EINVAL;
+	}
+
+	rc = dsi_display_pre_kickoff(connector, display, params);
+	if (c_conn->connector_type == DRM_MODE_CONNECTOR_DSI) {
+		drm_oneshot_hz_recovery(false);
+	}
+	return rc;
+#else /* CONFIG_SHARP_DISPLAY */
 	return dsi_display_pre_kickoff(connector, display, params);
+#endif /* CONFIG_SHARP_DISPLAY */
 }
 
 int dsi_conn_prepare_commit(void *display,

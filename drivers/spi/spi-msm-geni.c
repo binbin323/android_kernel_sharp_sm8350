@@ -22,9 +22,20 @@
 #include <linux/pinctrl/consumer.h>
 #include <soc/qcom/boot_stats.h>
 
+#include "sh_spi_util.h"
+
+#if defined(CONFIG_SHARP_SPI_EXPAND_DEBUG_FUNCTION)
+int sh_debug_spi = SH_LOG_NONE;
+module_param_named(sh_debug_spi, sh_debug_spi, int, S_IRUGO | S_IWUSR | S_IWGRP);
+#endif	/* CONFIG_SHARP_SPI_EXPAND_DEBUG_FUNCTION */
 #define SPI_NUM_CHIPSELECT	(4)
 #define SPI_XFER_TIMEOUT_MS	(250)
 #define SPI_AUTO_SUSPEND_DELAY	(250)
+
+#if defined( CONFIG_SHARP_SPI_AUTO_SUSPEND )
+#define SHARP_SPI_AUTO_SUSPEND_DELAY	(50)
+#endif /* CONFIG_SHARP_SPI_AUTO_SUSPEND */
+
 /* SPI SE specific registers */
 #define SE_SPI_CPHA		(0x224)
 #define SE_SPI_LOOPBACK		(0x22C)
@@ -180,6 +191,69 @@ struct spi_geni_master {
 	bool use_fixed_timeout;
 };
 
+#if defined(CONFIG_SHARP_SPI_REG_DUMP)
+static __inline void spi_debug_reg_read(struct spi_geni_master *mas, u32 line ){
+	dev_err( mas->dev, "%s[%d]\n", __func__,line);
+	dev_err( mas->dev, "SE_SPI_CPHA=0x%08x\n", geni_read_reg(mas->base, SE_SPI_CPHA));
+	dev_err( mas->dev, "SE_SPI_LOOPBACK=0x%08x\n", geni_read_reg(mas->base, SE_SPI_LOOPBACK));
+	dev_err( mas->dev, "SE_SPI_CPOL=0x%08x\n", geni_read_reg(mas->base, SE_SPI_CPOL));
+	dev_err( mas->dev, "SE_SPI_DEMUX_OUTPUT_INV=0x%08x\n", geni_read_reg(mas->base, SE_SPI_DEMUX_OUTPUT_INV));
+	dev_err( mas->dev, "SE_SPI_DEMUX_SEL=0x%08x\n", geni_read_reg(mas->base, SE_SPI_DEMUX_SEL));
+	dev_err( mas->dev, "SE_SPI_TRANS_CFG=0x%08x\n", geni_read_reg(mas->base, SE_SPI_TRANS_CFG));
+	dev_err( mas->dev, "SE_SPI_WORD_LEN=0x%08x\n", geni_read_reg(mas->base, SE_SPI_WORD_LEN));
+	dev_err( mas->dev, "SE_SPI_TX_TRANS_LEN=0x%08x\n", geni_read_reg(mas->base, SE_SPI_TX_TRANS_LEN));
+	dev_err( mas->dev, "SE_SPI_RX_TRANS_LEN=0x%08x\n", geni_read_reg(mas->base, SE_SPI_RX_TRANS_LEN));
+	dev_err( mas->dev, "SE_SPI_PRE_POST_CMD_DLY=0x%08x\n", geni_read_reg(mas->base, SE_SPI_PRE_POST_CMD_DLY));
+	dev_err( mas->dev, "SE_SPI_DELAY_COUNTERS=0x%08x\n", geni_read_reg(mas->base, SE_SPI_DELAY_COUNTERS));
+
+	dev_err( mas->dev, "GENI_INIT_CFG_REVISION=0x%08x\n", geni_read_reg(mas->base, GENI_INIT_CFG_REVISION));
+	dev_err( mas->dev, "GENI_S_INIT_CFG_REVISION=0x%08x\n", geni_read_reg(mas->base, GENI_S_INIT_CFG_REVISION));
+	dev_err( mas->dev, "GENI_FORCE_DEFAULT_REG=0x%08x\n", geni_read_reg(mas->base, GENI_FORCE_DEFAULT_REG));
+	dev_err( mas->dev, "GENI_OUTPUT_CTRL=0x%08x\n", geni_read_reg(mas->base, GENI_OUTPUT_CTRL));
+	dev_err( mas->dev, "GENI_CGC_CTRL=0x%08x\n", geni_read_reg(mas->base, GENI_CGC_CTRL));
+	dev_err( mas->dev, "SE_GENI_STATUS=0x%08x\n", geni_read_reg(mas->base, SE_GENI_STATUS));
+	dev_err( mas->dev, "GENI_SER_M_CLK_CFG=0x%08x\n", geni_read_reg(mas->base, GENI_SER_M_CLK_CFG));
+	dev_err( mas->dev, "GENI_SER_S_CLK_CFG=0x%08x\n", geni_read_reg(mas->base, GENI_SER_S_CLK_CFG));
+	dev_err( mas->dev, "GENI_CLK_CTRL_RO=0x%08x\n", geni_read_reg(mas->base, GENI_CLK_CTRL_RO));
+	dev_err( mas->dev, "GENI_IF_FIFO_DISABLE_RO=0x%08x\n", geni_read_reg(mas->base, GENI_IF_FIFO_DISABLE_RO));
+	dev_err( mas->dev, "GENI_FW_REVISION_RO=0x%08x\n", geni_read_reg(mas->base, GENI_FW_REVISION_RO));
+	dev_err( mas->dev, "GENI_FW_S_REVISION_RO=0x%08x\n", geni_read_reg(mas->base, GENI_FW_S_REVISION_RO));
+	dev_err( mas->dev, "SE_GENI_CLK_SEL=0x%08x\n", geni_read_reg(mas->base, SE_GENI_CLK_SEL));
+	dev_err( mas->dev, "SE_GENI_BYTE_GRAN=0x%08x\n", geni_read_reg(mas->base, SE_GENI_BYTE_GRAN));
+	dev_err( mas->dev, "SE_GENI_DMA_MODE_EN=0x%08x\n", geni_read_reg(mas->base, SE_GENI_DMA_MODE_EN));
+	dev_err( mas->dev, "SE_GENI_TX_PACKING_CFG0=0x%08x\n", geni_read_reg(mas->base, SE_GENI_TX_PACKING_CFG0));
+	dev_err( mas->dev, "SE_GENI_TX_PACKING_CFG1=0x%08x\n", geni_read_reg(mas->base, SE_GENI_TX_PACKING_CFG1));
+	dev_err( mas->dev, "SE_GENI_RX_PACKING_CFG0=0x%08x\n", geni_read_reg(mas->base, SE_GENI_RX_PACKING_CFG0));
+	dev_err( mas->dev, "SE_GENI_RX_PACKING_CFG1=0x%08x\n", geni_read_reg(mas->base, SE_GENI_RX_PACKING_CFG1));
+	dev_err( mas->dev, "SE_GENI_M_CMD0=0x%08x\n", geni_read_reg(mas->base, SE_GENI_M_CMD0));
+	dev_err( mas->dev, "SE_GENI_M_CMD_CTRL_REG=0x%08x\n", geni_read_reg(mas->base, SE_GENI_M_CMD_CTRL_REG));
+	dev_err( mas->dev, "SE_GENI_M_IRQ_STATUS=0x%08x\n", geni_read_reg(mas->base, SE_GENI_M_IRQ_STATUS));
+	dev_err( mas->dev, "SE_GENI_M_IRQ_EN=0x%08x\n", geni_read_reg(mas->base, SE_GENI_M_IRQ_EN));
+	dev_err( mas->dev, "SE_GENI_M_IRQ_CLEAR=0x%08x\n", geni_read_reg(mas->base, SE_GENI_M_IRQ_CLEAR));
+	dev_err( mas->dev, "SE_GENI_S_CMD0=0x%08x\n", geni_read_reg(mas->base, SE_GENI_S_CMD0));
+	dev_err( mas->dev, "SE_GENI_S_CMD_CTRL_REG=0x%08x\n", geni_read_reg(mas->base, SE_GENI_S_CMD_CTRL_REG));
+	dev_err( mas->dev, "SE_GENI_S_IRQ_STATUS=0x%08x\n", geni_read_reg(mas->base, SE_GENI_S_IRQ_STATUS));
+	dev_err( mas->dev, "SE_GENI_S_IRQ_EN=0x%08x\n", geni_read_reg(mas->base, SE_GENI_S_IRQ_EN));
+	dev_err( mas->dev, "SE_GENI_S_IRQ_CLEAR=0x%08x\n", geni_read_reg(mas->base, SE_GENI_S_IRQ_CLEAR));
+	dev_err( mas->dev, "SE_GENI_TX_FIFOn=0x%08x\n", geni_read_reg(mas->base, SE_GENI_TX_FIFOn));
+	dev_err( mas->dev, "SE_GENI_RX_FIFOn=0x%08x\n", geni_read_reg(mas->base, SE_GENI_RX_FIFOn));
+	dev_err( mas->dev, "SE_GENI_TX_FIFO_STATUS=0x%08x\n", geni_read_reg(mas->base, SE_GENI_TX_FIFO_STATUS));
+	dev_err( mas->dev, "SE_GENI_RX_FIFO_STATUS=0x%08x\n", geni_read_reg(mas->base, SE_GENI_RX_FIFO_STATUS));
+	dev_err( mas->dev, "SE_GENI_TX_WATERMARK_REG=0x%08x\n", geni_read_reg(mas->base, SE_GENI_TX_WATERMARK_REG));
+	dev_err( mas->dev, "SE_GENI_RX_WATERMARK_REG=0x%08x\n", geni_read_reg(mas->base, SE_GENI_RX_WATERMARK_REG));
+	dev_err( mas->dev, "SE_GENI_RX_RFR_WATERMARK_REG=0x%08x\n", geni_read_reg(mas->base, SE_GENI_RX_RFR_WATERMARK_REG));
+	dev_err( mas->dev, "SE_GENI_IOS=0x%08x\n", geni_read_reg(mas->base, SE_GENI_IOS));
+	dev_err( mas->dev, "SE_GENI_M_GP_LENGTH=0x%08x\n", geni_read_reg(mas->base, SE_GENI_M_GP_LENGTH));
+	dev_err( mas->dev, "SE_GENI_S_GP_LENGTH=0x%08x\n", geni_read_reg(mas->base, SE_GENI_S_GP_LENGTH));
+	dev_err( mas->dev, "SE_GSI_EVENT_EN=0x%08x\n", geni_read_reg(mas->base, SE_GSI_EVENT_EN));
+	dev_err( mas->dev, "SE_IRQ_EN=0x%08x\n", geni_read_reg(mas->base, SE_IRQ_EN));
+	dev_err( mas->dev, "SE_HW_PARAM_0=0x%08x\n", geni_read_reg(mas->base, SE_HW_PARAM_0));
+	dev_err( mas->dev, "SE_HW_PARAM_1=0x%08x\n", geni_read_reg(mas->base, SE_HW_PARAM_1));
+	dev_err( mas->dev, "SE_DMA_GENERAL_CFG=0x%08x\n", geni_read_reg(mas->base, SE_DMA_GENERAL_CFG));
+	dev_err( mas->dev, "SE_DMA_DEBUG_REG0=0x%08x\n", geni_read_reg(mas->base, SE_DMA_DEBUG_REG0));
+}
+#endif	/* CONFIG_SHARP_SPI_REG_DUMP */
+
 static void spi_slv_setup(struct spi_geni_master *mas);
 
 static ssize_t spi_slave_state_show(struct device *dev,
@@ -267,6 +341,8 @@ static int get_spi_clk_cfg(u32 speed_hz, struct spi_geni_master *mas,
 	struct se_geni_rsc *rsc = &mas->spi_rsc;
 	int ret = 0;
 
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_L, mas->dev, "start\n");
+
 	ret = geni_se_clk_freq_match(&mas->spi_rsc,
 				(speed_hz * mas->oversampling), clk_idx,
 				&sclk_freq, false);
@@ -297,6 +373,8 @@ static int get_spi_clk_cfg(u32 speed_hz, struct spi_geni_master *mas,
 							__func__, ret);
 		return ret;
 	}
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_L, mas->dev, "end (ret:%d)\n",ret);
+
 	return 0;
 }
 
@@ -334,6 +412,39 @@ static void spi_setup_word_len(struct spi_geni_master *mas, u32 mode,
 		"%s: cfg0 %lu cfg1 %lu bpw %d pack_words %d\n", __func__,
 		cfg0, cfg1, bits_per_word, pack_words);
 }
+
+#if defined (CONFIG_SHARP_SPI_DEASSERT_WAIT)
+static int sh_calc_wait_clock(struct spi_geni_master *mas, int wait_us, int rate)
+{
+	int tick;				/* ns */
+	int request_time;		/* ns */
+	int calc_time;			/* ns */
+	int clock;				/* wait clock */
+
+	if (wait_us == 0) {
+		return 0;
+	}
+
+	/* us -> ns */
+	request_time = wait_us * 1000;
+	tick = (1 * 1000 * 1000 * 1000) / rate;
+
+	clock = (request_time / tick) - 1/2;
+	if (clock == 0) {
+		return 0;
+	}
+	if (clock >= SHARP_DEASSERT_WAIT_CLK_MAX) {
+		return SHARP_DEASSERT_WAIT_CLK_MAX;
+	}
+
+	calc_time = (clock * tick) + (tick / 2);
+	if (calc_time < request_time) {
+		clock+=1;
+	}
+
+	return clock;
+}
+#endif /* CONFIG_SHARP_SPI_DEASSERT_WAIT */
 
 static int setup_fifo_params(struct spi_device *spi_slv,
 					struct spi_master *spi)
@@ -441,9 +552,15 @@ static int select_xfer_mode(struct spi_master *spi,
 	if (fifo_disable && !dma_chan_valid)
 		mode = -EINVAL;
 	else if (!fifo_disable)
+	{
+		SH_SPILOG_DEBUG(SH_LOG_TRACE_H, mas->dev, "mode:SE_DMA\n");
 		mode = SE_DMA;
+	}
 	else if (dma_chan_valid)
+	{
+		SH_SPILOG_DEBUG(SH_LOG_TRACE_H, mas->dev, "mode:GSI_DMA\n");
 		mode = GSI_DMA;
+	}
 	return mode;
 }
 
@@ -819,10 +936,15 @@ static int setup_gsi_xfer(struct spi_transfer *xfer,
 	u32 rx_len = 0;
 	int go_flags = 0;
 	unsigned long flags = DMA_PREP_INTERRUPT | DMA_CTRL_ACK;
+#if !defined (CONFIG_SHARP_SPI_DEASSERT_WAIT)
 	struct spi_geni_qcom_ctrl_data *delay_params = NULL;
+#endif /* CONFIG_SHARP_SPI_DEASSERT_WAIT */
 	u32 cs_clk_delay = 0;
 	u32 inter_words_delay = 0;
 
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_M, mas->dev, "start\n");
+
+#if !defined (CONFIG_SHARP_SPI_DEASSERT_WAIT)
 	if (spi_slv->controller_data) {
 		delay_params =
 		(struct spi_geni_qcom_ctrl_data *) spi_slv->controller_data;
@@ -832,6 +954,15 @@ static int setup_gsi_xfer(struct spi_transfer *xfer,
 		inter_words_delay =
 			delay_params->spi_inter_words_delay;
 	}
+#else /* CONFIG_SHARP_SPI_DEASSERT_WAIT */
+	/* not use */
+	cs_clk_delay      = 0;
+	/* Configure space between byte/word transfers */
+	inter_words_delay = sh_calc_wait_clock(mas, xfer->deassert_wait, xfer->speed_hz);
+
+	SH_SPILOG_DEBUG(SH_LOG_DEBUG, mas->dev, "deassert wait: %d(%dus,%dHz)\n", inter_words_delay, xfer->deassert_wait, xfer->speed_hz);
+#endif /* CONFIG_SHARP_SPI_DEASSERT_WAIT */
+
 
 	if ((xfer->bits_per_word != mas->cur_word_len) ||
 		(xfer->speed_hz != mas->cur_speed_hz)) {
@@ -943,6 +1074,15 @@ static int setup_gsi_xfer(struct spi_transfer *xfer,
 	if (cmd & SPI_RX_ONLY)
 		dma_async_issue_pending(mas->rx);
 	mas->num_xfers++;
+
+	/* SH_BSP_CUST Mod Start */
+	if (mas->num_xfers > NUM_SPI_XFER){
+		SH_SPILOG_ERR(mas->dev, "warning: exceeds the max num of msg:%d (will get an error)\n", mas->num_xfers);
+	}
+	/* SH_BSP_CUST Mod End */
+
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_M, mas->dev, "end\n");
+
 	return ret;
 }
 
@@ -1081,6 +1221,7 @@ static int spi_geni_prepare_message(struct spi_master *spi,
 	}
 
 exit_prepare_message:
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_L, mas->dev, "end (ret:%d)\n", ret);
 	return ret;
 }
 
@@ -1328,6 +1469,7 @@ static int spi_geni_prepare_transfer_hardware(struct spi_master *spi)
 	u32 max_speed = spi->cur_msg->spi->max_speed_hz;
 	struct se_geni_rsc *rsc = &mas->spi_rsc;
 
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_H, mas->dev, "start\n");
 
 	/* Adjust the IB based on the max speed of the slave in kHz.*/
 	rsc->ib = (max_speed * DEFAULT_BUS_WIDTH) / 1000;
@@ -1336,8 +1478,10 @@ static int spi_geni_prepare_transfer_hardware(struct spi_master *spi)
 	 * Not required for LE as below intializations are specific
 	 * to usecases. For LE, client takes care of get_sync.
 	 */
-	if (mas->is_le_vm)
+	if (mas->is_le_vm) {
+		SH_SPILOG_DEBUG(SH_LOG_TRACE_H, mas->dev, "Not required for LE\n");
 		return 0;
+	};
 
 	/* Client to respect system suspend */
 	if (!pm_runtime_enabled(mas->dev)) {
@@ -1394,6 +1538,7 @@ static int spi_geni_prepare_transfer_hardware(struct spi_master *spi)
 		}
 	}
 
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_H, mas->dev, "end (ret:%d)\n", ret);
 	return ret;
 }
 
@@ -1445,6 +1590,14 @@ static int setup_fifo_xfer(struct spi_transfer *xfer,
 	u32 spi_tx_cfg = geni_read_reg(mas->base, SE_SPI_TRANS_CFG);
 	u32 trans_len = 0, fifo_size = 0;
 
+#if defined (CONFIG_SHARP_SPI_DEASSERT_WAIT)
+	u32 spi_delay_params = 0;
+	u32 cs_clk_delay = 0;
+	u32 inter_words_delay = 0;
+#endif /* CONFIG_SHARP_SPI_DEASSERT_WAIT */
+
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_M, mas->dev, "start\n");
+
 	if (xfer->bits_per_word != mas->cur_word_len) {
 		spi_setup_word_len(mas, mode, xfer->bits_per_word);
 		mas->cur_word_len = xfer->bits_per_word;
@@ -1491,6 +1644,17 @@ static int setup_fifo_xfer(struct spi_transfer *xfer,
 			m_param |= FRAGMENTATION;
 	}
 
+#if defined (CONFIG_SHARP_SPI_DEASSERT_WAIT)
+	/* not use */
+	cs_clk_delay      = 0;
+	/* Configure space between byte/word transfers */
+	inter_words_delay = sh_calc_wait_clock(mas, xfer->deassert_wait, xfer->speed_hz);
+	SH_SPILOG_DEBUG(SH_LOG_DEBUG, mas->dev, "deassert wait: %d(%dus,%dHz)\n", inter_words_delay, xfer->deassert_wait, xfer->speed_hz);
+
+	spi_delay_params  = (inter_words_delay | cs_clk_delay);
+	geni_write_reg(spi_delay_params, mas->base, SE_SPI_DELAY_COUNTERS);
+#endif /* CONFIG_SHARP_SPI_DEASSERT_WAIT */
+
 	mas->cur_xfer = xfer;
 	if (m_cmd & SPI_TX_ONLY) {
 		mas->tx_rem_bytes = xfer->len;
@@ -1511,8 +1675,12 @@ static int setup_fifo_xfer(struct spi_transfer *xfer,
 	 * size of data.
 	 */
 	mas->cur_xfer_mode = SE_DMA;
-	if (mas->disable_dma || trans_len <= fifo_size)
+	if (mas->disable_dma || trans_len <= fifo_size) {
+		SH_SPILOG_DEBUG(SH_LOG_TRACE_H, mas->dev, "FIFO transfer(%d byte)\n", trans_len);
 		mas->cur_xfer_mode = FIFO_MODE;
+	} else {
+		SH_SPILOG_DEBUG(SH_LOG_TRACE_H, mas->dev, "DMA transfer(%d byte)\n", trans_len);
+	};
 
 	if (spi->slave)
 		mas->cur_xfer_mode = SE_DMA;
@@ -1554,6 +1722,7 @@ static int setup_fifo_xfer(struct spi_transfer *xfer,
 
 	/* Ensure all writes are done before the WM interrupt */
 	mb();
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_M, mas->dev, "end (ret:%d)\n", ret);
 	return ret;
 }
 
@@ -1637,6 +1806,8 @@ static int spi_geni_transfer_one(struct spi_master *spi,
 	int ret = 0;
 	struct spi_geni_master *mas = spi_master_get_devdata(spi);
 	unsigned long timeout, xfer_timeout;
+
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_H, mas->dev, "start\n");
 
 	if ((xfer->tx_buf == NULL) && (xfer->rx_buf == NULL)) {
 		dev_err(mas->dev, "Invalid xfer both tx rx are NULL\n");
@@ -1753,8 +1924,10 @@ static int spi_geni_transfer_one(struct spi_master *spi,
 			}
 		}
 	}
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_H, mas->dev, "end (ret:%d)\n", ret);
 	return ret;
 err_gsi_geni_transfer_one:
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_H, mas->dev, "fail: geni end (ret:%d)\n", ret);
 	geni_se_dump_dbg_regs(&mas->spi_rsc, mas->base, mas->ipc);
 	if (!mas->is_le_vm) {
 		dmaengine_terminate_all(mas->tx);
@@ -1769,7 +1942,11 @@ err_gsi_geni_transfer_one:
 	}
 	return ret;
 err_fifo_geni_transfer_one:
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_H, mas->dev, "fail: fifo end (ret:%d)\n", ret);
 	handle_fifo_timeout(spi, xfer);
+#if defined(CONFIG_SHARP_SPI_REG_DUMP)
+	spi_debug_reg_read(mas,__LINE__);
+#endif	/* CONFIG_SHARP_SPI_REG_DUMP */
 	return ret;
 }
 
@@ -1779,6 +1956,8 @@ static void geni_spi_handle_tx(struct spi_geni_master *mas)
 	int tx_fifo_width = (mas->tx_fifo_width >> 3);
 	int max_bytes = 0;
 	const u8 *tx_buf = NULL;
+
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_M, mas->dev, "\n");
 
 	if (!mas->cur_xfer)
 		return;
@@ -1834,6 +2013,7 @@ static void geni_spi_handle_rx(struct spi_geni_master *mas)
 	int rx_wc = 0;
 	u8 *rx_buf = NULL;
 
+	SH_SPILOG_DEBUG(SH_LOG_TRACE_M, mas->dev, "\n");
 	if (!mas->cur_xfer)
 		return;
 
@@ -1878,6 +2058,8 @@ static irqreturn_t geni_spi_irq(int irq, void *data)
 {
 	struct spi_geni_master *mas = data;
 	u32 m_irq = 0;
+
+	SH_SPILOG_DEBUG(SH_LOG_IRQ, mas->dev, "Start\n");
 
 	if (pm_runtime_status_suspended(mas->dev)) {
 		GENI_SE_DBG(mas->ipc, false, mas->dev,
@@ -1945,6 +2127,9 @@ exit_geni_spi_irq:
 		mas->cmd_done = false;
 		complete(&mas->xfer_done);
 	}
+
+	SH_SPILOG_DEBUG(SH_LOG_IRQ, mas->dev, "end\n");
+
 	return IRQ_HANDLED;
 }
 
@@ -1959,6 +2144,10 @@ static int spi_geni_probe(struct platform_device *pdev)
 	struct device_node *wrapper_ph_node;
 	bool rt_pri, slave_en;
 	char boot_marker[40];
+
+#if defined( CONFIG_SHARP_SPI_AUTO_SUSPEND )
+	int autosuspend_delay;
+#endif	/* CONFIG_SHARP_SPI_AUTO_SUSPEND */
 
 	spi = spi_alloc_master(&pdev->dev, sizeof(struct spi_geni_master));
 	if (!spi) {
@@ -2184,8 +2373,17 @@ static int spi_geni_probe(struct platform_device *pdev)
 	init_completion(&geni_mas->rx_cb);
 	pm_runtime_set_suspended(&pdev->dev);
 	if (!geni_mas->dis_autosuspend) {
+#if !defined( CONFIG_SHARP_SPI_AUTO_SUSPEND )
 		pm_runtime_set_autosuspend_delay(&pdev->dev,
 					SPI_AUTO_SUSPEND_DELAY);
+#else
+		if (of_property_read_u32(pdev->dev.of_node, "spi-autosuspend-delay-time-sh",
+					&autosuspend_delay)) {
+			autosuspend_delay = SHARP_SPI_AUTO_SUSPEND_DELAY;
+		}
+		dev_info(&pdev->dev, "autosuspend_delay:%dms\n", autosuspend_delay);
+		pm_runtime_set_autosuspend_delay(&pdev->dev, autosuspend_delay);
+#endif	/* CONFIG_SHARP_SPI_AUTO_SUSPEND */
 		pm_runtime_use_autosuspend(&pdev->dev);
 	}
 	pm_runtime_enable(&pdev->dev);
@@ -2230,8 +2428,11 @@ static int spi_geni_runtime_suspend(struct device *dev)
 	struct spi_master *spi = get_spi_master(dev);
 	struct spi_geni_master *geni_mas = spi_master_get_devdata(spi);
 
+	SH_SPILOG_DEBUG(SH_LOG_PM, dev, "start\n");
+
 	disable_irq(geni_mas->irq);
 	if (geni_mas->is_le_vm) {
+		SH_SPILOG_DEBUG(SH_LOG_PM, dev, "Not required for LE\n");
 		spi_geni_unlock_bus(spi);
 		return 0;
 	}
@@ -2246,11 +2447,14 @@ static int spi_geni_runtime_suspend(struct device *dev)
 		if (ret)
 			GENI_SE_ERR(geni_mas->ipc, false, NULL,
 			"%s: Error %d turning off clocks\n", __func__, ret);
+		SH_SPILOG_DEBUG(SH_LOG_PM, dev, "end (%d)\n", ret);
 		return ret;
 	}
 
 exit_rt_suspend:
 	ret = se_geni_resources_off(&geni_mas->spi_rsc);
+	SH_SPILOG_DEBUG(SH_LOG_PM, dev, "end (%d)\n", ret);
+
 	return ret;
 }
 
@@ -2259,6 +2463,8 @@ static int spi_geni_runtime_resume(struct device *dev)
 	int ret = 0;
 	struct spi_master *spi = get_spi_master(dev);
 	struct spi_geni_master *geni_mas = spi_master_get_devdata(spi);
+
+	SH_SPILOG_DEBUG(SH_LOG_PM, dev, "start\n");
 
 	if (geni_mas->is_le_vm) {
 		if (!geni_mas->setup) {
@@ -2290,17 +2496,21 @@ static int spi_geni_runtime_resume(struct device *dev)
 		if (ret)
 			GENI_SE_ERR(geni_mas->ipc, false, NULL,
 			"%s: Error %d turning on clocks\n", __func__, ret);
+		SH_SPILOG_DEBUG(SH_LOG_PM, dev, "end (%d)\n", ret);
 		return ret;
 	}
 
 exit_rt_resume:
 	ret = se_geni_resources_on(&geni_mas->spi_rsc);
+	SH_SPILOG_DEBUG(SH_LOG_PM, dev, "end (%d)\n", ret);
+
 	enable_irq(geni_mas->irq);
 	return ret;
 }
 
 static int spi_geni_resume(struct device *dev)
 {
+	SH_SPILOG_DEBUG(SH_LOG_PM, dev, "\n");
 	return 0;
 }
 
@@ -2310,6 +2520,7 @@ static int spi_geni_suspend(struct device *dev)
 	struct spi_master *spi = get_spi_master(dev);
 	struct spi_geni_master *geni_mas = spi_master_get_devdata(spi);
 
+	SH_SPILOG_DEBUG(SH_LOG_PM, dev, "\n");
 	if (!pm_runtime_status_suspended(dev)) {
 		GENI_SE_ERR(geni_mas->ipc, true, dev,
 			":%s: runtime PM is active\n", __func__);

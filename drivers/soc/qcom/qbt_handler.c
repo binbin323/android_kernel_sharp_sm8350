@@ -29,6 +29,13 @@
 #include <linux/poll.h>
 #include <linux/input.h>
 #include <uapi/linux/qbt_handler.h>
+/* SHARP_EXTEND [FINGERPRINT-Drv-000] Start */
+#include <linux/regulator/consumer.h>
+#include <linux/delay.h>
+/* SHARP_EXTEND [FINGERPRINT-Drv-000] End */
+/* SHARP_EXTEND [FINGERPRINT-Drv-068] Start */
+#include <linux/pm_wakeup.h>
+/* SHARP_EXTEND [FINGERPRINT-Drv-068] End */
 
 #define QBT_DEV "qbt"
 #define MAX_FW_EVENTS 128
@@ -91,6 +98,28 @@ struct fw_ipc_info {
 	struct work_struct work;
 };
 
+/* SHARP_EXTEND [FINGERPRINT-Drv-068] Start */
+struct wakeup_source *wakeup_source_fp;
+/* SHARP_EXTEND [FINGERPRINT-Drv-068] End */
+/* SHARP_EXTEND [FINGERPRINT-Drv-000] Start */
+#define pinctrl_action_error -1
+static struct pinctrl *qbt_pinctrl;
+static struct pinctrl_state *qbt_pin_state;
+
+struct vreg_config {
+	char *name;
+	unsigned long vmin;
+	unsigned long vmax;
+	int ua_load;
+};
+
+static const struct vreg_config vreg_conf[] = {
+	{ "vdd_ana", 1800000UL, 1800000UL, 6000, },
+//	{ "vcc_spi", 1800000UL, 1800000UL, 10, },
+	{ "vdd_io", 3000000UL, 3000000UL, 6000, },
+};
+/* SHARP_EXTEND [FINGERPRINT-Drv-000] End */
+
 struct qbt_drvdata {
 	struct class	*qbt_class;
 	struct cdev	qbt_fd_cdev;
@@ -113,7 +142,162 @@ struct qbt_drvdata {
 	bool is_wuhb_connected;
 	struct fd_userspace_buf scrath_buf;
 	atomic_t wakelock_acquired;
+/* SHARP_EXTEND [FINGERPRINT-Drv-000] Start */
+	struct regulator *vreg[ARRAY_SIZE(vreg_conf)];
+	unsigned int prepared;
+/* SHARP_EXTEND [FINGERPRINT-Drv-000] End */
 };
+
+/* SHARP_EXTEND [FINGERPRINT-Drv-000] Start */
+int pinctrl_action(struct device *dev, const char *compat, const char *pin_name)
+{
+	pr_debug("[qbt] %s  compat = %s  pin_name = %s   start  ----\n", __func__, compat, pin_name);
+	dev->of_node = of_find_compatible_node(NULL, NULL, compat);
+
+	if (dev->of_node) {
+		qbt_pinctrl = devm_pinctrl_get(dev);
+
+		if (IS_ERR(qbt_pinctrl)) {
+			pr_err("[qbt] %s: cannot find qbt_pinctrl\n", __func__);
+			return pinctrl_action_error;
+		}
+	} else {
+		pr_err("[qbt] %s: can't find compatible node   %s\n", __func__, compat);
+		return pinctrl_action_error;
+	}
+	qbt_pin_state = pinctrl_lookup_state(qbt_pinctrl, pin_name);
+
+	if (IS_ERR(qbt_pin_state)) {
+		pr_err("[qbt] %s: can't find  %s\n", __func__, pin_name);
+		return pinctrl_action_error;
+	}
+	pinctrl_select_state(qbt_pinctrl, qbt_pin_state);
+	pr_debug("[qbt] %s  compat = %s  pin_name = %s   done ----\n", __func__, compat, pin_name);
+	return 0;
+}
+
+static int vreg_setup(struct qbt_drvdata *drvdata, const char *name, bool enable)
+{
+	int i, rc;
+	int found = 0;
+	struct regulator *vreg;
+	struct device *dev = drvdata->dev;
+
+	pr_info("[qbt] %s\n", __func__);
+
+	for (i = 0; i < ARRAY_SIZE(vreg_conf); i++) {
+		const char *n = vreg_conf[i].name;
+		pr_info("[qbt] vreg_conf[%d].name = %s\n", i, name);
+		if (!strncmp(n, name, strlen(n))) {
+			pr_debug("[qbt] Regulator %s is found\n", name);
+			found = 1;
+			break;
+		}
+	}
+
+	if (found == 0) {
+		pr_err("[qbt] Regulator %s is not found\n", name);
+		return -EINVAL;
+	}
+
+	vreg = drvdata->vreg[i];
+	if (enable) {
+		if (!vreg) {
+			vreg = regulator_get(dev, name);
+			if (IS_ERR(vreg)) {
+				pr_err("[qbt] Unable to get %s\n", name);
+				return PTR_ERR(vreg);
+			}
+		}
+
+		if (regulator_count_voltages(vreg) > 0) {
+			rc = regulator_set_voltage(vreg, vreg_conf[i].vmin, vreg_conf[i].vmax);
+			if (rc)
+				pr_err("[qbt] Unable to set voltage on %s, %d\n", name, rc);
+		}
+
+		rc = regulator_set_load(vreg, vreg_conf[i].ua_load);
+		if (rc < 0)
+			pr_err("[qbt] Unable to set current on %s, %d\n", name, rc);
+		rc = regulator_enable(vreg);
+		if (rc) {
+			pr_err("[qbt] error enabling %s: %d\n", name, rc);
+			regulator_put(vreg);
+			vreg = NULL;
+		}
+		drvdata->vreg[i] = vreg;
+	} else {
+		if (vreg) {
+			if (regulator_is_enabled(vreg)) {
+				regulator_disable(vreg);
+				pr_debug("[qbt] disabled %s\n", name);
+			}
+			regulator_put(vreg);
+			drvdata->vreg[i] = NULL;
+		}
+		rc = 0;
+	}
+	return rc;
+}
+
+static void qbt_power_onoff(struct qbt_drvdata *drvdata, int power_onoff)
+{
+	pr_debug("[qbt] %s   power_onoff = %d \n", __func__, power_onoff);
+	if (power_onoff) {
+		vreg_setup(drvdata, "vdd_io", true);
+		msleep(10);
+//		vreg_setup(drvdata, "vcc_spi", true);
+		vreg_setup(drvdata, "vdd_ana", true);
+		drvdata->prepared = 1;
+		msleep(10);
+	} else {
+		vreg_setup(drvdata, "vdd_io", false);
+//		vreg_setup(drvdata, "vcc_spi", false);
+		vreg_setup(drvdata, "vdd_ana", false);
+		drvdata->prepared = 0;
+		msleep(10);
+	}
+}
+
+// sysfs
+static ssize_t device_prepare_set(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct qbt_drvdata *drvdata = dev_get_drvdata(dev);
+
+	pr_debug("[S]%s count=%d\n", __func__, (int)count);
+	if (!strncmp(buf, "enable", strlen("enable"))) {
+		qbt_power_onoff(drvdata, 1);
+	} else if (!strncmp(buf, "disable", strlen("disable"))) {
+		qbt_power_onoff(drvdata, 0);
+	} else {
+		pr_err("[E]%s -EINVAL\n", __func__);
+		return -EINVAL;
+	}
+
+	return count;
+}
+static DEVICE_ATTR(device_prepare, S_IWUSR, NULL, device_prepare_set);
+
+static ssize_t sh_is_power_enabled(struct device *dev,
+	struct device_attribute *attr,
+	char *buf)
+{
+	struct qbt_drvdata *drvdata = dev_get_drvdata(dev);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", drvdata->prepared);
+}
+static DEVICE_ATTR(is_power_enabled, S_IRUSR, sh_is_power_enabled, NULL);
+
+static struct attribute *attributes[] = {
+	&dev_attr_device_prepare.attr,
+	&dev_attr_is_power_enabled.attr,
+	NULL
+};
+static const struct attribute_group attribute_group = {
+	.attrs = attributes,
+};
+/* SHARP_EXTEND [FINGERPRINT-Drv-000] End */
 
 static void qbt_fd_report_event(struct qbt_drvdata *drvdata,
 		struct fd_event *event)
@@ -183,9 +367,6 @@ static void qbt_touch_report_event(struct input_handle *handle,
 		&fd_touch->current_events[fd_touch->current_slot];
 	static bool report_event = true;
 
-	if (!fd_touch->config.touch_fd_enable || !drvdata->fd_gpio.irq_enabled)
-		return;
-
 	if (type != EV_SYN && type != EV_ABS)
 		return;
 
@@ -217,15 +398,19 @@ static void qbt_touch_report_event(struct input_handle *handle,
 	}
 
 	if (report_event) {
-		pm_stay_awake(drvdata->dev);
-		schedule_work(&drvdata->fd_touch.work);
+		if (!fd_touch->config.touch_fd_enable || !drvdata->fd_gpio.irq_enabled) {
+			memcpy(fd_touch->last_events, fd_touch->current_events, MT_MAX_FINGERS *sizeof(struct touch_event));
+		} else {
+			pm_stay_awake(drvdata->dev);
+			schedule_work(&drvdata->fd_touch.work);
+		}
 	}
 }
 
 static const struct input_device_id qbt_touch_ids[] = {
 	{
 		.flags = INPUT_DEVICE_ID_MATCH_EVBIT,
-		.evbit = {BIT_MASK(EV_ABS)},
+		.evbit = {BIT_MASK(EV_ABS) | BIT_MASK(EV_REL)},
 	},
 	{},
 };
@@ -286,6 +471,10 @@ static void qbt_touch_work_func(struct work_struct *work)
 	struct timespec timestamp;
 	int slot = 0;
 
+/* SHARP_EXTEND [FINGERPRINT-Drv-068] Start */
+	static bool td = false;
+/* SHARP_EXTEND [FINGERPRINT-Drv-068] End */
+
 	if (!work) {
 		pr_err("NULL pointer passed\n");
 		return;
@@ -308,7 +497,18 @@ static void qbt_touch_work_func(struct work_struct *work)
 		memcpy(&fd_touch->last_events[slot], &current_event,
 				sizeof(current_event));
 
-		if (current_event.id < 0)
+/* SHARP_EXTEND [FINGERPRINT-Drv-068] Start */
+		if (current_event.id < 0 && last_event.id < 0 && !td) {
+			if (slot > 0) {
+				pr_debug("skip to report dummy finger down\n");
+				break;
+			}
+			finger_event.state = QBT_EVENT_FINGER_DOWN;
+			td = true;
+			pm_wakeup_ws_event(wakeup_source_fp, msecs_to_jiffies(4000), true);
+		}
+/* SHARP_EXTEND [FINGERPRINT-Drv-068] End */
+		else if (current_event.id < 0)
 			finger_event.state = QBT_EVENT_FINGER_UP;
 		else if (last_event.id < 0)
 			finger_event.state = QBT_EVENT_FINGER_DOWN;
@@ -325,7 +525,8 @@ static void qbt_touch_work_func(struct work_struct *work)
 				finger_event.state = QBT_EVENT_FINGER_UP;
 			else
 				continue;
-		else if (!qbt_touch_filter_aoi_region(&last_event, config))
+		else if (!qbt_touch_filter_aoi_region(&last_event, config) &&
+					current_event.id >= 0)
 			finger_event.state = QBT_EVENT_FINGER_DOWN;
 
 		if (finger_event.state == QBT_EVENT_FINGER_MOVE &&
@@ -342,6 +543,14 @@ static void qbt_touch_work_func(struct work_struct *work)
 		finger_event.Y = current_event.Y;
 
 		qbt_fd_report_event(drvdata, &finger_event);
+/* SHARP_EXTEND [FINGERPRINT-Drv-068] Start */
+		if (td) {
+			finger_event.state = QBT_EVENT_FINGER_UP;
+			td = false;
+			mdelay(250);
+			qbt_fd_report_event(drvdata, &finger_event);
+		}
+/* SHARP_EXTEND [FINGERPRINT-Drv-068] End */
 	}
 	pm_relax(drvdata->dev);
 }
@@ -504,6 +713,30 @@ static long qbt_ioctl(
 			disable_irq(drvdata->fd_gpio.irq);
 			drvdata->fd_gpio.irq_enabled = false;
 			pr_debug("%s: QBT_DISABLE_FD\n", __func__);
+			/* SHARP_EXTEND [FINGERPRINT-Drv-000] Start */
+			{
+				int slot;
+				//pr_err(" QBT_DISABLE_FD [%d] [%d] [%d] [%d] ### clear all id", drvdata->fd_touch.last_events[0].id, drvdata->fd_touch.last_events[1].id, drvdata->fd_touch.last_events[2].id, drvdata->fd_touch.last_events[3].id );
+				for (slot = 0; slot < MT_MAX_FINGERS; slot++) {
+					if (drvdata->fd_touch.last_events[slot].id >= 0) {
+						struct fd_event finger_event;
+						struct timespec timestamp;
+						finger_event.touch_valid = true;
+						finger_event.state = QBT_EVENT_FINGER_UP;
+						getnstimeofday(&timestamp);
+						finger_event.timestamp.tv_sec = timestamp.tv_sec;
+						finger_event.timestamp.tv_usec = timestamp.tv_nsec / 1000;
+						finger_event.id = slot;
+						finger_event.X = drvdata->fd_touch.last_events[slot].X;
+						finger_event.Y = drvdata->fd_touch.last_events[slot].Y;
+						//pr_err(" QBT_DISABLE_FD QBT_EVENT_FINGER_UP slot %d TRACKING_ID = %d\n", slot, drvdata->fd_touch.last_events[slot].id);
+						qbt_fd_report_event(drvdata, &finger_event);
+					}
+					drvdata->fd_touch.current_events[slot].id = -1;
+					drvdata->fd_touch.last_events[slot].id = -1;
+				}
+			}
+			/* SHARP_EXTEND [FINGERPRINT-Drv-000] End */
 		}
 		break;
 	}
@@ -511,7 +744,6 @@ static long qbt_ioctl(
 	{
 		struct qbt_wuhb_connected_status wuhb_connected_status;
 
-		memset(&wuhb_connected_status, 0, sizeof(wuhb_connected_status));
 		wuhb_connected_status.is_wuhb_connected =
 				drvdata->is_wuhb_connected;
 		rc = copy_to_user((void __user *)priv_arg,
@@ -1258,6 +1490,20 @@ static int qbt_probe(struct platform_device *pdev)
 	if (rc < 0)
 		goto end;
 
+/* SHARP_EXTEND [FINGERPRINT-Drv-068] Start */
+	wakeup_source_fp = wakeup_source_register(dev, "qbt_wakeup");
+/* SHARP_EXTEND [FINGERPRINT-Drv-068] End */
+/* SHARP_EXTEND [FINGERPRINT-Drv-000] Start */
+	rc = sysfs_create_group(&dev->kobj, &attribute_group);
+	if (rc) {
+		dev_err(dev, "could not create sysfs\n");
+		goto end;
+	}
+
+	qbt_power_onoff(drvdata, 1);
+
+	pinctrl_action(drvdata->dev, "qcom,qbt-handler", "qbt_irq_active");
+/* SHARP_EXTEND [FINGERPRINT-Drv-000] End */
 	qbt_touch_handler.private = drvdata;
 	INIT_WORK(&drvdata->fd_touch.work, qbt_touch_work_func);
 	for (slot = 0; slot < MT_MAX_FINGERS; slot++) {
@@ -1289,6 +1535,13 @@ static int qbt_remove(struct platform_device *pdev)
 	cdev_del(&drvdata->qbt_ipc_cdev);
 	unregister_chrdev_region(drvdata->qbt_fd_cdev.dev, 1);
 	unregister_chrdev_region(drvdata->qbt_ipc_cdev.dev, 1);
+
+/* SHARP_EXTEND [FINGERPRINT-Drv-000] Start */
+	sysfs_remove_group(&pdev->dev.kobj, &attribute_group);
+/* SHARP_EXTEND [FINGERPRINT-Drv-000] End */
+/* SHARP_EXTEND [FINGERPRINT-Drv-068] Start */
+	wakeup_source_unregister(wakeup_source_fp);
+/* SHARP_EXTEND [FINGERPRINT-Drv-068] End */
 
 	device_init_wakeup(&pdev->dev, 0);
 	input_unregister_handler(&qbt_touch_handler);

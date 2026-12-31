@@ -254,4 +254,8 @@ struct sde_hw_intf *sde_hw_intf_init(enum sde_intf idx,
  */
 void sde_hw_intf_destroy(struct sde_hw_intf *intf);
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00004 */
+struct sde_hw_intf *get_sde_hw_intf(int index);
+#endif /* CONFIG_SHARP_DISPLAY */
+
 #endif /*_SDE_HW_INTF_H */

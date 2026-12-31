@@ -1132,7 +1132,7 @@ config QCOM_WATCHDOG_BARK_TIME
 	depends on QCOM_WDT_CORE
 	int "Qualcomm Technologies, Inc. Watchdog bark time in ms"
 	default 11000
-	range 11000 11000
+	range 11000 29000
 	help
 	  The amount of time, in milliseconds, that should elapse after
 	  a watchdog timer reset before a bark interrupt is sent from the
@@ -1359,4 +1359,12 @@ config SDX_EXT_IPC
 source "drivers/soc/qcom/icnss2/Kconfig"
 
 source "drivers/soc/qcom/gnsssirf/Kconfig"
+
+# SHARP Device Drivers for Qualcomm SOC
+source "drivers/soc/qcom/sharp/Kconfig"
+
+config SHARP_SMEM_CUST
+       tristate "SHARP SYSTEM CUSTOMIZE"
+       default n
+
 endmenu

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2019-2020, The Linux Foundation. All rights reserved.
  */
 
 #define pr_fmt(fmt)	"BATTERY_CHG: %s: " fmt, __func__
@@ -8,7 +8,6 @@
 #include <linux/debugfs.h>
 #include <linux/delay.h>
 #include <linux/device.h>
-#include <linux/extcon-provider.h>
 #include <linux/firmware.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -20,7 +19,9 @@
 #include <linux/power_supply.h>
 #include <linux/soc/qcom/pmic_glink.h>
 #include <linux/soc/qcom/battery_charger.h>
-#include "qti_typec_class.h"
+#ifdef CONFIG_BATTERY_SHARP
+#include <linux/reboot.h>
+#endif /* CONFIG_BATTERY_SHARP */
 
 #define MSG_OWNER_BC			32778
 #define MSG_TYPE_REQ_RESP		1
@@ -42,6 +43,15 @@
 #define BC_WLS_FW_PUSH_BUF_RESP		0x43
 #define BC_WLS_FW_GET_VERSION		0x44
 #define BC_SHUTDOWN_NOTIFY		0x47
+#ifdef CONFIG_BATTERY_SHARP
+#define BC_BATTERY_DEBUG_PARAM_GET	0x45
+#define BC_BATTERY_DEBUG_PARAM_SET	0x46
+
+#define BC_DIAG_MODE_REQ_SET		0xA0
+#define BC_CHG_MODE_REQ_SET			0xA1
+#define BC_AFP_MODE_REQ_SET			0xA2
+#define BC_DIRECT_CHARGE_MODE_REQ_SET	0xA3
+#endif /* CONFIG_BATTERY_SHARP */
 #define BC_GENERIC_NOTIFY		0x80
 
 /* Generic definitions */
@@ -52,11 +62,6 @@
 #define WLS_FW_UPDATE_TIME_MS		1000
 #define WLS_FW_BUF_SIZE			128
 #define DEFAULT_RESTRICT_FCC_UA		1000000
-
-enum usb_connector_type {
-	USB_CONNECTOR_TYPE_TYPEC,
-	USB_CONNECTOR_TYPE_MICRO_USB,
-};
 
 enum psy_type {
 	PSY_TYPE_BATTERY,
@@ -96,6 +101,24 @@ enum battery_property_id {
 	BATT_RESISTANCE,
 	BATT_POWER_NOW,
 	BATT_POWER_AVG,
+#ifdef CONFIG_BATTERY_SHARP
+	BATT_CURR_AVG,
+	BATT_CC_SAFETY_LEVEL,
+	BATT_INPUT_SUSPEND,
+	BATT_DEPLETED_INIT,
+	BATT_DEPLETED_VER,
+	BATT_DEPLETED_AVE,
+	BATT_DEPLETED_POS,
+	BATT_DEPLETED_RESULT,
+	BATT_AGE_LEVEL,
+	BATT_CHARGING_CYCLE_INIT,
+	BATT_CHARGING_CYCLE_CC,
+	BATT_CHARGING_CYCLE_RTC,
+	BATT_OFFCHG_MODE,
+	BATT_CHARGER_ERROR_STATUS,
+	BATT_MSOC,
+	BATT_DIRECT_CHARGE_MODE,
+#endif /* CONFIG_BATTERY_SHARP */
 	BATT_PROP_MAX,
 };
 
@@ -113,8 +136,10 @@ enum usb_property_id {
 	USB_TEMP,
 	USB_REAL_TYPE,
 	USB_TYPEC_COMPLIANT,
-	USB_SCOPE,
-	USB_CONNECTOR_TYPE,
+#ifdef CONFIG_BATTERY_SHARP
+	USB_PRESENT,
+	USB_PARTNER_TYPE,
+#endif /* CONFIG_BATTERY_SHARP */
 	USB_PROP_MAX,
 };
 
@@ -134,6 +159,33 @@ enum {
 	QTI_POWER_SUPPLY_USB_TYPE_HVDCP_3,
 	QTI_POWER_SUPPLY_USB_TYPE_HVDCP_3P5,
 };
+
+#ifdef CONFIG_BATTERY_SHARP
+enum debug_property_id {
+  DEBUG_PARAM_ICL = 0,
+  DEBUG_PARAM_SUSPEND_USB,
+  DEBUG_PARAM_DISABLE_MCP,
+  DEBUG_PARAM_CHG_TEMP_OVR,
+  DEBUG_PARAM_SET_MAIN_TEMP,
+  DEBUG_PARAM_SET_SMB_TEMP,
+  DEBUG_PARAM_WLS_TX_SOURCE,
+  DEBUG_PARAM_EN_OPT_MTC_CHG,
+  DEBUG_PARAM_FCC,
+  DEBUG_PARAM_FV,
+  DEBUG_PARAM_CHG_ENABLED,
+  DEBUG_PARAM_MSOC,
+  DEBUG_PARAM_USB_THERM,
+  DEBUG_PARAM_TYPEC_SAFETY_DISABLED,
+  DEBUG_PARAM_MAX,
+};
+
+enum bc_chg_mode {
+  BC_CHG_MODE_ENABLED = 0,
+  BC_CHG_MODE_FEEDING,
+  BC_CHG_MODE_DISABLED,
+  BC_CHG_MODE_MAX
+};
+#endif /* CONFIG_BATTERY_SHARP */
 
 struct battery_charger_set_notify_msg {
 	struct pmic_glink_hdr	hdr;
@@ -210,6 +262,50 @@ struct battery_charger_ship_mode_req_msg {
 	u32			ship_mode_type;
 };
 
+#ifdef CONFIG_BATTERY_SHARP
+struct battery_charger_diag_mode_req_msg {
+	struct pmic_glink_hdr	hdr;
+	u32			diag_mode;
+	u32			ret_code;
+};
+
+struct battery_charger_get_debug_param_req_msg {
+	struct pmic_glink_hdr	hdr;
+	u32 debug_param_property_id;
+	u32 data;
+	u32 status;
+};
+
+struct battery_charger_set_debug_param_req_msg {
+	struct pmic_glink_hdr	hdr;
+	u32 debug_param_property_id;
+	u32 data;
+};
+
+struct battery_generic_resp_msg {
+	struct pmic_glink_hdr	hdr;
+	u32			ret_code;
+};
+
+struct battery_charger_chg_mode_req_msg {
+	struct pmic_glink_hdr	hdr;
+	u32			chg_mode;
+	u32			ret_code;
+};
+
+struct battery_charger_afp_mode_req_msg {
+	struct pmic_glink_hdr	hdr;
+	u32			afp_mode;
+	u32			ret_code;
+};
+
+struct battery_charger_direct_charge_mode_req_msg {
+	struct pmic_glink_hdr	hdr;
+	u32			direct_charge_mode;
+	u32			ret_code;
+};
+#endif /* CONFIG_BATTERY_SHARP */
+
 struct psy_state {
 	struct power_supply	*psy;
 	char			*model;
@@ -224,15 +320,12 @@ struct battery_chg_dev {
 	struct device			*dev;
 	struct class			battery_class;
 	struct pmic_glink_client	*client;
-	struct typec_role_class		*typec_class;
 	struct mutex			rw_lock;
 	struct completion		ack;
 	struct completion		fw_buf_ack;
 	struct completion		fw_update_ack;
 	struct psy_state		psy_list[PSY_TYPE_MAX];
 	struct dentry			*debugfs_dir;
-	/* extcon for VBUS/ID notification for USB for micro USB */
-	struct extcon_dev		*extcon;
 	u32				*thermal_levels;
 	const char			*wls_fw_name;
 	int				curr_thermal_level;
@@ -240,9 +333,23 @@ struct battery_chg_dev {
 	atomic_t			state;
 	struct work_struct		subsys_up_work;
 	struct work_struct		usb_type_work;
+#ifdef CONFIG_BATTERY_SHARP
+	struct work_struct		chg_ctrl_limit_work;
+	struct work_struct		restart_work;
+#endif /* CONFIG_BATTERY_SHARP */
 	int				fake_soc;
 	bool				block_tx;
 	bool				ship_mode_en;
+#ifdef CONFIG_BATTERY_SHARP
+	int					diag_mode;
+	int					chg_mode;
+	int					fake_cc_safety_level;
+	int					debug_prop[DEBUG_PARAM_MAX];
+	bool				afp_mode_en;
+	bool				direct_charge_mode_en;
+	bool				evt_battery_detected;
+	bool				offcharge_mode;
+#endif /* CONFIG_BATTERY_SHARP */
 	bool				debug_battery_detected;
 	bool				wls_fw_update_reqd;
 	u32				wls_fw_version;
@@ -252,8 +359,6 @@ struct battery_chg_dev {
 	u32				restrict_fcc_ua;
 	u32				last_fcc_ua;
 	u32				usb_icl_ua;
-	u32				connector_type;
-	u32				usb_prev_mode;
 	bool				restrict_chg_en;
 	/* To track the driver initialization status */
 	bool				initialized;
@@ -282,6 +387,24 @@ static const int battery_prop_map[BATT_PROP_MAX] = {
 	[BATT_TTE_AVG]		= POWER_SUPPLY_PROP_TIME_TO_EMPTY_AVG,
 	[BATT_POWER_NOW]	= POWER_SUPPLY_PROP_POWER_NOW,
 	[BATT_POWER_AVG]	= POWER_SUPPLY_PROP_POWER_AVG,
+#ifdef CONFIG_BATTERY_SHARP
+	[BATT_CURR_AVG]		= POWER_SUPPLY_PROP_CURRENT_AVG,
+	[BATT_CC_SAFETY_LEVEL] = POWER_SUPPLY_PROP_CC_SAFETY_LEVEL,
+	[BATT_INPUT_SUSPEND]= POWER_SUPPLY_PROP_INPUT_SUSPEND,
+	[BATT_DEPLETED_INIT]   = POWER_SUPPLY_PROP_DEPLETED_INIT,
+	[BATT_DEPLETED_VER]    = POWER_SUPPLY_PROP_DEPLETED_VER,
+	[BATT_DEPLETED_AVE]    = POWER_SUPPLY_PROP_DEPLETED_AVE,
+	[BATT_DEPLETED_POS]    = POWER_SUPPLY_PROP_DEPLETED_POS,
+	[BATT_DEPLETED_RESULT] = POWER_SUPPLY_PROP_DEPLETED_RESULT,
+	[BATT_AGE_LEVEL]       = POWER_SUPPLY_PROP_BATT_AGE_LEVEL,
+	[BATT_CHARGING_CYCLE_INIT] = POWER_SUPPLY_PROP_CHARGING_CYCLE_INIT,
+	[BATT_CHARGING_CYCLE_CC]   = POWER_SUPPLY_PROP_CHARGING_CYCLE_CC,
+	[BATT_CHARGING_CYCLE_RTC]  = POWER_SUPPLY_PROP_CHARGING_CYCLE_RTC,
+	[BATT_OFFCHG_MODE]          = POWER_SUPPLY_PROP_OFFCHG_MODE,
+	[BATT_CHARGER_ERROR_STATUS] = POWER_SUPPLY_PROP_CHARGER_ERROR_STATUS,
+	[BATT_MSOC]                 = POWER_SUPPLY_PROP_MSOC,
+	[BATT_DIRECT_CHARGE_MODE]   = POWER_SUPPLY_PROP_DIRECT_CHARGE_MODE,
+#endif /* CONFIG_BATTERY_SHARP */
 };
 
 static const int usb_prop_map[USB_PROP_MAX] = {
@@ -293,7 +416,10 @@ static const int usb_prop_map[USB_PROP_MAX] = {
 	[USB_INPUT_CURR_LIMIT]	= POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
 	[USB_ADAP_TYPE]		= POWER_SUPPLY_PROP_USB_TYPE,
 	[USB_TEMP]		= POWER_SUPPLY_PROP_TEMP,
-	[USB_SCOPE]		= POWER_SUPPLY_PROP_SCOPE,
+#ifdef CONFIG_BATTERY_SHARP
+	[USB_PRESENT]		= POWER_SUPPLY_PROP_PRESENT,
+	[USB_PARTNER_TYPE]  = POWER_SUPPLY_PROP_PARTNER_TYPE,
+#endif /* CONFIG_BATTERY_SHARP */
 };
 
 static const int wls_prop_map[WLS_PROP_MAX] = {
@@ -302,12 +428,6 @@ static const int wls_prop_map[WLS_PROP_MAX] = {
 	[WLS_VOLT_MAX]		= POWER_SUPPLY_PROP_VOLTAGE_MAX,
 	[WLS_CURR_NOW]		= POWER_SUPPLY_PROP_CURRENT_NOW,
 	[WLS_CURR_MAX]		= POWER_SUPPLY_PROP_CURRENT_MAX,
-};
-
-static const unsigned int bcdev_usb_extcon_cable[] = {
-	EXTCON_USB,
-	EXTCON_USB_HOST,
-	EXTCON_NONE,
 };
 
 /* Standard usb_type definitions similar to power_supply_sysfs.c */
@@ -320,6 +440,16 @@ static const char * const power_supply_usb_type_text[] = {
 static const char * const qc_power_supply_usb_type_text[] = {
 	"HVDCP", "HVDCP_3", "HVDCP_3P5"
 };
+
+#ifdef CONFIG_BATTERY_SHARP
+static struct battery_chg_dev *the_bcdev = NULL;
+
+static int battery_chg_get_debug_praram(
+    struct battery_chg_dev *bcdev,
+    enum debug_property_id debug_param_id);
+
+static bool need_req_msg( enum power_supply_property prop );
+#endif /* CONFIG_BATTERY_SHARP */
 
 static int battery_chg_fw_write(struct battery_chg_dev *bcdev, void *data,
 				int len)
@@ -530,6 +660,9 @@ static bool validate_message(struct battery_charger_resp_msg *resp_msg,
 }
 
 #define MODEL_DEBUG_BOARD	"Debug_Board"
+#ifdef CONFIG_BATTERY_SHARP
+#define MODEL_EVT_BATTERY	"SHARP_8350_1ST_EVT"
+#endif /* CONFIG_BATTERY_SHARP */
 static void handle_message(struct battery_chg_dev *bcdev, void *data,
 				size_t len)
 {
@@ -540,7 +673,19 @@ static void handle_message(struct battery_chg_dev *bcdev, void *data,
 	struct wireless_fw_update_status *fw_update_msg;
 	struct wireless_fw_get_version_resp *fw_ver_msg;
 	struct psy_state *pst;
+#ifdef CONFIG_BATTERY_SHARP
+	struct battery_charger_diag_mode_req_msg *set_diag_mode_msg;
+	struct battery_charger_get_debug_param_req_msg *get_debug_param_msg;
+	struct battery_generic_resp_msg *generic_resp_msg;
+	struct battery_charger_chg_mode_req_msg *set_chg_mode_msg;
+	struct battery_charger_afp_mode_req_msg *set_afp_mode_msg;
+	struct battery_charger_direct_charge_mode_req_msg *set_direct_charge_mode_msg;
+#endif /* CONFIG_BATTERY_SHARP */
 	bool ack_set = false;
+
+#ifdef CONFIG_BATTERY_SHARP
+	pr_debug("message opcode:%u\n", resp_msg->hdr.opcode);
+#endif /* CONFIG_BATTERY_SHARP */
 
 	switch (resp_msg->hdr.opcode) {
 	case BC_BATTERY_STATUS_GET:
@@ -552,12 +697,29 @@ static void handle_message(struct battery_chg_dev *bcdev, void *data,
 			ack_set = true;
 			bcdev->debug_battery_detected = !strcmp(pst->model,
 					MODEL_DEBUG_BOARD);
+#ifdef CONFIG_BATTERY_SHARP
+			bcdev->evt_battery_detected = !strcmp(pst->model,
+					MODEL_EVT_BATTERY);
+#endif /* CONFIG_BATTERY_SHARP */
 			break;
 		}
 
 		/* Other response should be of same type as they've u32 value */
 		if (validate_message(resp_msg, len) &&
 		    resp_msg->property_id < pst->prop_count) {
+#ifdef CONFIG_BATTERY_SHARP
+			if (resp_msg->property_id == BATT_CC_SAFETY_LEVEL) {
+				if ((resp_msg->value == POWER_SUPPLY_CC_SAFETY_LEVEL3)
+					&& (bcdev->offcharge_mode)) {
+					schedule_work(&bcdev->restart_work);
+				}
+
+				if ((bcdev->fake_cc_safety_level >= POWER_SUPPLY_CC_SAFETY_LEVEL0)
+					&& (bcdev->fake_cc_safety_level <= POWER_SUPPLY_CC_SAFETY_LEVEL3)){
+					pst->prop[resp_msg->property_id] = bcdev->fake_cc_safety_level;
+				}
+			}
+#endif /* CONFIG_BATTERY_SHARP */
 			pst->prop[resp_msg->property_id] = resp_msg->value;
 			ack_set = true;
 		}
@@ -636,6 +798,92 @@ static void handle_message(struct battery_chg_dev *bcdev, void *data,
 				len);
 		}
 		break;
+#ifdef CONFIG_BATTERY_SHARP
+	case BC_DIAG_MODE_REQ_SET:
+		if (len == sizeof(*set_diag_mode_msg)) {
+			set_diag_mode_msg = data;
+			if (!set_diag_mode_msg->ret_code) {
+				pr_info("BC_DIAG_MODE_REQ_SET ret_code:%d\n", set_diag_mode_msg->ret_code);
+			} else {
+				pr_err("Failed to set diag mode ret_code:%d\n", set_diag_mode_msg->ret_code);
+			}
+			ack_set = true;
+		} else {
+			pr_err("Incorrect response length %zu for set_diag_mode_msg\n",
+				len);
+		}
+		break;
+	case BC_BATTERY_DEBUG_PARAM_GET:
+		if (len == sizeof(*get_debug_param_msg)) {
+			get_debug_param_msg = data;
+			if (!get_debug_param_msg->status) {
+				bcdev->debug_prop[get_debug_param_msg->debug_param_property_id] = get_debug_param_msg->data;
+				pr_info("DEBUG_PARAM_GET property_id:%d, data:%d\n", get_debug_param_msg->debug_param_property_id, get_debug_param_msg->data);
+			} else {
+				if (get_debug_param_msg->debug_param_property_id == DEBUG_PARAM_MSOC) {
+					bcdev->debug_prop[get_debug_param_msg->debug_param_property_id] = -EINVAL;
+				}
+				pr_err("Failed to get debug param status:%d\n", get_debug_param_msg->status);
+			}
+			ack_set = true;
+		} else {
+			pr_err("Incorrect response length %zu for get_debug_param_msg\n",
+				len);
+		}
+		break;
+	case BC_BATTERY_DEBUG_PARAM_SET:
+		if (len == sizeof(*generic_resp_msg)) {
+			generic_resp_msg = data;
+			pr_info("DEBUG_PARAM_SET ret_code:%d\n", generic_resp_msg->ret_code);
+			ack_set = true;
+		} else {
+			pr_err("Incorrect response length %zu for set_debug_param_msg\n",
+				len);
+		}
+		break;
+	case BC_CHG_MODE_REQ_SET:
+		if (len == sizeof(*set_chg_mode_msg)) {
+			set_chg_mode_msg = data;
+			if (!set_chg_mode_msg->ret_code) {
+				pr_info("BC_CHG_MODE_REQ_SET ret_code:%d\n", set_chg_mode_msg->ret_code);
+			} else {
+				pr_err("Failed to set charge mode ret_code:%d\n", set_chg_mode_msg->ret_code);
+			}
+			ack_set = true;
+		} else {
+			pr_err("Incorrect response length %zu for set_chg_mode_msg\n",
+				len);
+		}
+		break;
+	case BC_AFP_MODE_REQ_SET:
+		if (len == sizeof(*set_afp_mode_msg)) {
+			set_afp_mode_msg = data;
+			if (!set_afp_mode_msg->ret_code) {
+				pr_info("BC_AFP_MODE_REQ_SET ret_code:%d\n", set_afp_mode_msg->ret_code);
+			} else {
+				pr_err("Failed to set afp mode ret_code:%d\n", set_afp_mode_msg->ret_code);
+			}
+			ack_set = true;
+		} else {
+			pr_err("Incorrect response length %zu for set_afp_mode_msg\n",
+				len);
+		}
+		break;
+	case BC_DIRECT_CHARGE_MODE_REQ_SET:
+		if (len == sizeof(*set_direct_charge_mode_msg)) {
+			set_direct_charge_mode_msg = data;
+			if (!set_direct_charge_mode_msg->ret_code) {
+				pr_info("BC_DIRECT_CHARGE_MODE_REQ_SET ret_code:%d\n", set_direct_charge_mode_msg->ret_code);
+			} else {
+				pr_err("Failed to set direct charge mode ret_code:%d\n", set_direct_charge_mode_msg->ret_code);
+			}
+			ack_set = true;
+		} else {
+			pr_err("Incorrect response length %zu for set_direct_charge_mode_msg\n",
+				len);
+		}
+		break;
+#endif /* CONFIG_BATTERY_SHARP */
 	default:
 		pr_err("Unknown opcode: %u\n", resp_msg->hdr.opcode);
 		break;
@@ -643,58 +891,6 @@ static void handle_message(struct battery_chg_dev *bcdev, void *data,
 
 	if (ack_set)
 		complete(&bcdev->ack);
-}
-
-static void battery_chg_update_uusb_type(struct battery_chg_dev *bcdev,
-					 u32 adap_type)
-{
-	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_USB];
-	int rc;
-
-	/* Handle the extcon notification for uUSB case only */
-	if (bcdev->connector_type != USB_CONNECTOR_TYPE_MICRO_USB)
-		return;
-
-	rc = read_property_id(bcdev, pst, USB_SCOPE);
-	if (rc < 0) {
-		pr_err("Failed to read USB_SCOPE rc=%d\n", rc);
-		return;
-	}
-
-	switch (pst->prop[USB_SCOPE]) {
-	case POWER_SUPPLY_SCOPE_DEVICE:
-		if (adap_type == POWER_SUPPLY_USB_TYPE_SDP ||
-		    adap_type == POWER_SUPPLY_USB_TYPE_CDP) {
-			/* Device mode connect notification */
-			extcon_set_state_sync(bcdev->extcon, EXTCON_USB, 1);
-			bcdev->usb_prev_mode = EXTCON_USB;
-			rc = qti_typec_partner_register(bcdev->typec_class,
-							TYPEC_DEVICE);
-			if (rc < 0)
-				pr_err("Failed to register typec partner rc=%d\n",
-					rc);
-		}
-		break;
-	case POWER_SUPPLY_SCOPE_SYSTEM:
-		/* Host mode connect notification */
-		extcon_set_state_sync(bcdev->extcon, EXTCON_USB_HOST, 1);
-		bcdev->usb_prev_mode = EXTCON_USB_HOST;
-		rc = qti_typec_partner_register(bcdev->typec_class, TYPEC_HOST);
-		if (rc < 0)
-			pr_err("Failed to register typec partner rc=%d\n",
-				rc);
-		break;
-	default:
-		if (bcdev->usb_prev_mode == EXTCON_USB ||
-		    bcdev->usb_prev_mode == EXTCON_USB_HOST) {
-			/* Disconnect notification */
-			extcon_set_state_sync(bcdev->extcon,
-					      bcdev->usb_prev_mode, 0);
-			bcdev->usb_prev_mode = EXTCON_NONE;
-			qti_typec_partner_unregister(bcdev->typec_class);
-		}
-		break;
-	}
 }
 
 static struct power_supply_desc usb_psy_desc;
@@ -748,9 +944,26 @@ static void battery_chg_update_usb_type_work(struct work_struct *work)
 		usb_psy_desc.type = POWER_SUPPLY_TYPE_USB;
 		break;
 	}
-
-	battery_chg_update_uusb_type(bcdev, pst->prop[USB_ADAP_TYPE]);
 }
+
+#ifdef CONFIG_BATTERY_SHARP
+static int battery_psy_set_charge_current(struct battery_chg_dev *bcdev, int val);
+static void battery_chg_update_chg_ctrl_limit_work(struct work_struct *work)
+{
+	struct battery_chg_dev *bcdev = container_of(work,
+					struct battery_chg_dev, chg_ctrl_limit_work);
+	int rc;
+
+	rc = battery_psy_set_charge_current(bcdev, bcdev->curr_thermal_level);
+	pr_debug("charge_control_limit update:%d, rc:%d\n", bcdev->curr_thermal_level, rc);
+}
+
+static void battery_restart_work(struct work_struct *work)
+{
+	pr_info("battery_restart_work\n");
+	kernel_restart(NULL);
+}
+#endif /* CONFIG_BATTERY_SHARP */
 
 static void handle_notification(struct battery_chg_dev *bcdev, void *data,
 				size_t len)
@@ -769,6 +982,13 @@ static void handle_notification(struct battery_chg_dev *bcdev, void *data,
 	case BC_BATTERY_STATUS_GET:
 	case BC_GENERIC_NOTIFY:
 		pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
+#ifdef CONFIG_BATTERY_SHARP
+		if (pst) {
+			if (pst->prop[BATT_STATUS] != POWER_SUPPLY_STATUS_FULL) {
+				schedule_work(&bcdev->chg_ctrl_limit_work);
+			}
+		}
+#endif /* CONFIG_BATTERY_SHARP */
 		break;
 	case BC_USB_STATUS_GET:
 		pst = &bcdev->psy_list[PSY_TYPE_USB];
@@ -1002,7 +1222,10 @@ static enum power_supply_property usb_props[] = {
 	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
 	POWER_SUPPLY_PROP_USB_TYPE,
 	POWER_SUPPLY_PROP_TEMP,
-	POWER_SUPPLY_PROP_SCOPE,
+#ifdef CONFIG_BATTERY_SHARP
+	POWER_SUPPLY_PROP_PRESENT,
+	POWER_SUPPLY_PROP_PARTNER_TYPE,
+#endif /* CONFIG_BATTERY_SHARP */
 };
 
 static enum power_supply_usb_type usb_psy_supported_types[] = {
@@ -1052,11 +1275,33 @@ static int __battery_psy_set_charge_current(struct battery_chg_dev *bcdev,
 	return rc;
 }
 
+#ifdef CONFIG_BATTERY_SHARP
+static int battery_psy_set_batt_age_level(struct battery_chg_dev *bcdev,
+					int batt_age_level)
+{
+	int rc;
+
+	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_BATTERY],
+				BATT_AGE_LEVEL, batt_age_level);
+	if (rc < 0) {
+		pr_err("Failed to set batt_age_level %u, rc=%d\n", batt_age_level, rc);
+	} else {
+		pr_debug("Set batt_age_level to %d", batt_age_level);
+	}
+
+	return rc;
+}
+
+static int battery_chg_set_chg_mode(struct battery_chg_dev *bcdev);
+#endif /* CONFIG_BATTERY_SHARP */
 static int battery_psy_set_charge_current(struct battery_chg_dev *bcdev,
 					int val)
 {
 	int rc;
 	u32 fcc_ua, prev_fcc_ua;
+#ifdef CONFIG_BATTERY_SHARP
+	struct psy_state *pst;
+#endif /* CONFIG_BATTERY_SHARP */
 
 	if (!bcdev->num_thermal_levels)
 		return 0;
@@ -1065,6 +1310,48 @@ static int battery_psy_set_charge_current(struct battery_chg_dev *bcdev,
 		pr_err("Incorrect num_thermal_levels\n");
 		return -EINVAL;
 	}
+
+#ifdef CONFIG_BATTERY_SHARP
+	pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
+	if (pst == NULL) {
+		pr_err("Battery power_supply is null\n");
+		return -EINVAL;
+	}
+
+	if ((pst->prop[BATT_STATUS] == POWER_SUPPLY_STATUS_FULL)
+		&& ((val == bcdev->num_thermal_levels) || (val == bcdev->num_thermal_levels + 1))
+		)
+	{
+		bcdev->curr_thermal_level = val;
+		pr_debug("Ignore system_temp_level=%d in FULL(%d)\n", val, pst->prop[BATT_STATUS]);
+		return 0;
+	}
+
+	if (val == bcdev->num_thermal_levels + 1) {
+		/* stop feeding power */
+		if (bcdev->chg_mode != BC_CHG_MODE_DISABLED) {
+			bcdev->chg_mode = BC_CHG_MODE_DISABLED;
+			battery_chg_set_chg_mode(bcdev);
+		}
+		bcdev->curr_thermal_level = val;
+		pr_info("charge_control_limit=%d. Stop feeding power.\n", bcdev->curr_thermal_level);
+		return 0;
+	} else if (val == bcdev->num_thermal_levels) {
+		/* feed power without charge */
+		if (bcdev->chg_mode != BC_CHG_MODE_FEEDING) {
+			bcdev->chg_mode = BC_CHG_MODE_FEEDING;
+			battery_chg_set_chg_mode(bcdev);
+		}
+		bcdev->curr_thermal_level = val;
+		pr_info("charge_control_limit=%d. Feed power without charge.\n", bcdev->curr_thermal_level);
+		return 0;
+	} else {
+		if (bcdev->chg_mode != BC_CHG_MODE_ENABLED) {
+		bcdev->chg_mode = BC_CHG_MODE_ENABLED;
+			battery_chg_set_chg_mode(bcdev);
+		}
+	}
+#endif /* CONFIG_BATTERY_SHARP */
 
 	if (val < 0 || val > bcdev->num_thermal_levels)
 		return -EINVAL;
@@ -1089,6 +1376,10 @@ static int battery_psy_get_prop(struct power_supply *psy,
 	struct battery_chg_dev *bcdev = power_supply_get_drvdata(psy);
 	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
 	int prop_id, rc;
+#ifdef CONFIG_BATTERY_SHARP
+	bool is_rc;
+	rc = 0;
+#endif /* CONFIG_BATTERY_SHARP */
 
 	pval->intval = -ENODATA;
 
@@ -1097,15 +1388,32 @@ static int battery_psy_get_prop(struct power_supply *psy,
 	 * So, map the prop id of TIME_TO_FULL_AVG for TIME_TO_FULL_NOW.
 	 */
 	if (prop == POWER_SUPPLY_PROP_TIME_TO_FULL_NOW)
+#ifdef CONFIG_BATTERY_SHARP
+	{
+		pval->intval = -1;
+		return rc;
+	}
+#else
 		prop = POWER_SUPPLY_PROP_TIME_TO_FULL_AVG;
+#endif /* CONFIG_BATTERY_SHARP */
 
 	prop_id = get_property_id(pst, prop);
 	if (prop_id < 0)
 		return prop_id;
 
+#ifdef CONFIG_BATTERY_SHARP
+	is_rc = need_req_msg( prop );
+	if ( !is_rc )
+		goto skip_req_msg;
+#endif /* CONFIG_BATTERY_SHARP */
+
 	rc = read_property_id(bcdev, pst, prop_id);
 	if (rc < 0)
 		return rc;
+
+#ifdef CONFIG_BATTERY_SHARP
+skip_req_msg:
+#endif /* CONFIG_BATTERY_SHARP */
 
 	switch (prop) {
 	case POWER_SUPPLY_PROP_MODEL_NAME:
@@ -1126,6 +1434,18 @@ static int battery_psy_get_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT_MAX:
 		pval->intval = bcdev->num_thermal_levels;
 		break;
+#ifdef CONFIG_BATTERY_SHARP
+	case POWER_SUPPLY_PROP_INPUT_SUSPEND:
+		battery_chg_get_debug_praram(bcdev, DEBUG_PARAM_SUSPEND_USB);
+		pval->intval = bcdev->debug_prop[DEBUG_PARAM_SUSPEND_USB];
+		break;
+	case POWER_SUPPLY_PROP_OFFCHG_MODE:
+		pval->intval = bcdev->offcharge_mode;
+		break;
+	case POWER_SUPPLY_PROP_DIRECT_CHARGE_MODE:
+		pval->intval = bcdev->direct_charge_mode_en;
+		break;
+#endif /* CONFIG_BATTERY_SHARP */
 	default:
 		pval->intval = pst->prop[prop_id];
 		break;
@@ -1139,10 +1459,43 @@ static int battery_psy_set_prop(struct power_supply *psy,
 		const union power_supply_propval *pval)
 {
 	struct battery_chg_dev *bcdev = power_supply_get_drvdata(psy);
+#ifdef CONFIG_BATTERY_SHARP
+	struct psy_state *pst = NULL;
+	pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
+#endif /* CONFIG_BATTERY_SHARP */
 
 	switch (prop) {
 	case POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT:
 		return battery_psy_set_charge_current(bcdev, pval->intval);
+#ifdef CONFIG_BATTERY_SHARP
+	case POWER_SUPPLY_PROP_DEPLETED_INIT:
+		pst->prop[BATT_DEPLETED_INIT]   = pval->intval;
+		return 0;
+	case POWER_SUPPLY_PROP_DEPLETED_VER:
+		pst->prop[BATT_DEPLETED_VER]    = pval->intval;
+		return 0;
+	case POWER_SUPPLY_PROP_DEPLETED_AVE:
+		pst->prop[BATT_DEPLETED_AVE]    = pval->intval;
+		return 0;
+	case POWER_SUPPLY_PROP_DEPLETED_POS:
+		pst->prop[BATT_DEPLETED_POS]    = pval->intval;
+		return 0;
+	case POWER_SUPPLY_PROP_DEPLETED_RESULT:
+		pst->prop[BATT_DEPLETED_RESULT] = pval->intval;
+		return 0;
+	case POWER_SUPPLY_PROP_BATT_AGE_LEVEL:
+		pst->prop[BATT_AGE_LEVEL] = pval->intval;
+		return battery_psy_set_batt_age_level(bcdev, pval->intval);
+	case POWER_SUPPLY_PROP_CHARGING_CYCLE_INIT:
+		pst->prop[BATT_CHARGING_CYCLE_INIT] = pval->intval;
+		return 0;
+	case POWER_SUPPLY_PROP_CHARGING_CYCLE_CC:
+		pst->prop[BATT_CHARGING_CYCLE_CC]   = pval->intval;
+		return 0;
+	case POWER_SUPPLY_PROP_CHARGING_CYCLE_RTC:
+		pst->prop[BATT_CHARGING_CYCLE_RTC]  = pval->intval;
+		return 0;
+#endif /* CONFIG_BATTERY_SHARP */
 	default:
 		return -EINVAL;
 	}
@@ -1154,6 +1507,17 @@ static int battery_psy_prop_is_writeable(struct power_supply *psy,
 		enum power_supply_property prop)
 {
 	switch (prop) {
+#ifdef CONFIG_BATTERY_SHARP
+	case POWER_SUPPLY_PROP_DEPLETED_INIT:
+	case POWER_SUPPLY_PROP_DEPLETED_VER:
+	case POWER_SUPPLY_PROP_DEPLETED_AVE:
+	case POWER_SUPPLY_PROP_DEPLETED_POS:
+	case POWER_SUPPLY_PROP_DEPLETED_RESULT:
+	case POWER_SUPPLY_PROP_BATT_AGE_LEVEL:
+	case POWER_SUPPLY_PROP_CHARGING_CYCLE_INIT:
+	case POWER_SUPPLY_PROP_CHARGING_CYCLE_CC:
+	case POWER_SUPPLY_PROP_CHARGING_CYCLE_RTC:
+#endif /* CONFIG_BATTERY_SHARP */
 	case POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT:
 		return 1;
 	default:
@@ -1187,6 +1551,24 @@ static enum power_supply_property battery_props[] = {
 	POWER_SUPPLY_PROP_TIME_TO_EMPTY_AVG,
 	POWER_SUPPLY_PROP_POWER_NOW,
 	POWER_SUPPLY_PROP_POWER_AVG,
+#ifdef CONFIG_BATTERY_SHARP
+	POWER_SUPPLY_PROP_CURRENT_AVG,
+	POWER_SUPPLY_PROP_CC_SAFETY_LEVEL,
+	POWER_SUPPLY_PROP_INPUT_SUSPEND,
+	POWER_SUPPLY_PROP_DEPLETED_INIT,
+	POWER_SUPPLY_PROP_DEPLETED_VER,
+	POWER_SUPPLY_PROP_DEPLETED_AVE,
+	POWER_SUPPLY_PROP_DEPLETED_POS,
+	POWER_SUPPLY_PROP_DEPLETED_RESULT,
+	POWER_SUPPLY_PROP_BATT_AGE_LEVEL,
+	POWER_SUPPLY_PROP_CHARGING_CYCLE_INIT,
+	POWER_SUPPLY_PROP_CHARGING_CYCLE_CC,
+	POWER_SUPPLY_PROP_CHARGING_CYCLE_RTC,
+	POWER_SUPPLY_PROP_OFFCHG_MODE,
+	POWER_SUPPLY_PROP_CHARGER_ERROR_STATUS,
+	POWER_SUPPLY_PROP_MSOC,
+	POWER_SUPPLY_PROP_DIRECT_CHARGE_MODE,
+#endif /* CONFIG_BATTERY_SHARP */
 };
 
 static const struct power_supply_desc batt_psy_desc = {
@@ -1783,6 +2165,482 @@ static ssize_t ship_mode_en_show(struct class *c, struct class_attribute *attr,
 }
 static CLASS_ATTR_RW(ship_mode_en);
 
+#ifdef CONFIG_BATTERY_SHARP
+static int battery_chg_set_diag_mode(struct battery_chg_dev *bcdev)
+{
+	struct battery_charger_diag_mode_req_msg msg = { { 0 } };
+	int rc;
+
+	msg.hdr.owner = MSG_OWNER_BC;
+	msg.hdr.type = MSG_TYPE_REQ_RESP;
+	msg.hdr.opcode = BC_DIAG_MODE_REQ_SET;
+	msg.diag_mode = bcdev->diag_mode;
+
+	rc = battery_chg_write(bcdev, &msg, sizeof(msg));
+	if (rc < 0)
+		pr_emerg("Failed to write diag mode: %d\n", rc);
+
+	return rc;
+}
+
+static ssize_t diag_mode_store(struct class *c, struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	if (kstrtoint(buf, 0, &bcdev->diag_mode))
+		return -EINVAL;
+
+	battery_chg_set_diag_mode(bcdev);
+
+	return count;
+}
+
+static ssize_t diag_mode_show(struct class *c, struct class_attribute *attr,
+				char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", bcdev->diag_mode);
+}
+static CLASS_ATTR_RW(diag_mode);
+
+static int battery_chg_set_debug_param(struct battery_chg_dev *bcdev, enum debug_property_id debug_param_id)
+{
+	struct battery_charger_set_debug_param_req_msg msg = { { 0 } };
+	int rc;
+
+	msg.hdr.owner = MSG_OWNER_BC;
+	msg.hdr.type = MSG_TYPE_REQ_RESP;
+	msg.hdr.opcode = BC_BATTERY_DEBUG_PARAM_SET;
+	msg.debug_param_property_id = debug_param_id;
+	msg.data = bcdev->debug_prop[debug_param_id];
+
+	rc = battery_chg_write(bcdev, &msg, sizeof(msg));
+	if (rc < 0)
+		pr_emerg("Failed to write debug param: %d\n", rc);
+
+	return rc;
+}
+
+static int battery_chg_get_debug_praram(struct battery_chg_dev *bcdev, enum debug_property_id debug_param_id)
+{
+	struct battery_charger_get_debug_param_req_msg msg = { { 0 } };
+	int rc;
+
+	msg.hdr.owner = MSG_OWNER_BC;
+	msg.hdr.type = MSG_TYPE_REQ_RESP;
+	msg.hdr.opcode = BC_BATTERY_DEBUG_PARAM_GET;
+	msg.debug_param_property_id = debug_param_id;
+
+	rc = battery_chg_write(bcdev, &msg, sizeof(msg));
+	if (rc < 0)
+		pr_emerg("Failed to write debug param: %d\n", rc);
+
+	return rc;
+}
+
+static ssize_t constant_charge_current_max_store(struct class *c, struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	if (kstrtoint(buf, 0, &bcdev->debug_prop[DEBUG_PARAM_FCC]))
+		return -EINVAL;
+
+	battery_chg_set_debug_param(bcdev, DEBUG_PARAM_FCC);
+
+	return count;
+}
+
+static ssize_t constant_charge_current_max_show(struct class *c, struct class_attribute *attr,
+				char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	battery_chg_get_debug_praram(bcdev, DEBUG_PARAM_FCC);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", bcdev->debug_prop[DEBUG_PARAM_FCC]);
+}
+static CLASS_ATTR_RW(constant_charge_current_max);
+
+static ssize_t input_suspend_store(struct class *c, struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	if (kstrtoint(buf, 0, &bcdev->debug_prop[DEBUG_PARAM_SUSPEND_USB]))
+		return -EINVAL;
+
+	battery_chg_set_debug_param(bcdev, DEBUG_PARAM_SUSPEND_USB);
+
+	return count;
+}
+
+static ssize_t input_suspend_show(struct class *c, struct class_attribute *attr,
+				char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	battery_chg_get_debug_praram(bcdev, DEBUG_PARAM_SUSPEND_USB);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", bcdev->debug_prop[DEBUG_PARAM_SUSPEND_USB]);
+}
+static CLASS_ATTR_RW(input_suspend);
+
+static ssize_t input_current_max_store(struct class *c, struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	if (kstrtoint(buf, 0, &bcdev->debug_prop[DEBUG_PARAM_ICL]))
+		return -EINVAL;
+
+	battery_chg_set_debug_param(bcdev, DEBUG_PARAM_ICL);
+
+	return count;
+}
+
+static ssize_t input_current_max_show(struct class *c, struct class_attribute *attr,
+				char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	battery_chg_get_debug_praram(bcdev, DEBUG_PARAM_ICL);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", bcdev->debug_prop[DEBUG_PARAM_ICL]);
+}
+static CLASS_ATTR_RW(input_current_max);
+
+static ssize_t voltage_max_store(struct class *c, struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	if (kstrtoint(buf, 0, &bcdev->debug_prop[DEBUG_PARAM_FV]))
+		return -EINVAL;
+
+	battery_chg_set_debug_param(bcdev, DEBUG_PARAM_FV);
+
+	return count;
+}
+
+static ssize_t voltage_max_show(struct class *c, struct class_attribute *attr,
+				char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	battery_chg_get_debug_praram(bcdev, DEBUG_PARAM_FV);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", bcdev->debug_prop[DEBUG_PARAM_FV]);
+}
+static CLASS_ATTR_RW(voltage_max);
+
+static ssize_t battery_charging_enabled_store(struct class *c, struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	if (kstrtoint(buf, 0, &bcdev->debug_prop[DEBUG_PARAM_CHG_ENABLED]))
+		return -EINVAL;
+
+	battery_chg_set_debug_param(bcdev, DEBUG_PARAM_CHG_ENABLED);
+
+	return count;
+}
+
+static ssize_t battery_charging_enabled_show(struct class *c, struct class_attribute *attr,
+				char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	battery_chg_get_debug_praram(bcdev, DEBUG_PARAM_CHG_ENABLED);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", bcdev->debug_prop[DEBUG_PARAM_CHG_ENABLED]);
+}
+static CLASS_ATTR_RW(battery_charging_enabled);
+
+static ssize_t capacity_show(struct class *c, struct class_attribute *attr,
+				char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	battery_chg_get_debug_praram(bcdev, DEBUG_PARAM_MSOC);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", bcdev->debug_prop[DEBUG_PARAM_MSOC]);
+}
+static CLASS_ATTR_RO(capacity);
+
+static ssize_t debug_usb_therm_store(struct class *c, struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	if (kstrtoint(buf, 0, &bcdev->debug_prop[DEBUG_PARAM_USB_THERM]))
+		return -EINVAL;
+
+	battery_chg_set_debug_param(bcdev, DEBUG_PARAM_USB_THERM);
+
+	return count;
+}
+
+static ssize_t debug_usb_therm_show(struct class *c, struct class_attribute *attr,
+				char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	battery_chg_get_debug_praram(bcdev, DEBUG_PARAM_USB_THERM);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", bcdev->debug_prop[DEBUG_PARAM_USB_THERM]);
+}
+static CLASS_ATTR_RW(debug_usb_therm);
+
+static ssize_t typec_safety_disabled_store(struct class *c, struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	if (kstrtoint(buf, 0, &bcdev->debug_prop[DEBUG_PARAM_TYPEC_SAFETY_DISABLED]))
+		return -EINVAL;
+
+	battery_chg_set_debug_param(bcdev, DEBUG_PARAM_TYPEC_SAFETY_DISABLED);
+
+	return count;
+}
+
+static ssize_t typec_safety_disabled_show(struct class *c, struct class_attribute *attr,
+				char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	battery_chg_get_debug_praram(bcdev, DEBUG_PARAM_TYPEC_SAFETY_DISABLED);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", bcdev->debug_prop[DEBUG_PARAM_TYPEC_SAFETY_DISABLED]);
+}
+static CLASS_ATTR_RW(typec_safety_disabled);
+
+static int battery_chg_set_chg_mode(struct battery_chg_dev *bcdev)
+{
+	struct battery_charger_chg_mode_req_msg msg = { { 0 } };
+	int rc;
+
+	msg.hdr.owner = MSG_OWNER_BC;
+	msg.hdr.type = MSG_TYPE_REQ_RESP;
+	msg.hdr.opcode = BC_CHG_MODE_REQ_SET;
+	msg.chg_mode = bcdev->chg_mode;
+
+	rc = battery_chg_write(bcdev, &msg, sizeof(msg));
+	if (rc < 0)
+		pr_emerg("Failed to write chg mode: %d\n", rc);
+
+	return rc;
+}
+
+static ssize_t chg_mode_store(struct class *c, struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	if (kstrtoint(buf, 0, &bcdev->chg_mode))
+		return -EINVAL;
+
+	battery_chg_set_chg_mode(bcdev);
+
+	return count;
+}
+
+static ssize_t chg_mode_show(struct class *c, struct class_attribute *attr,
+				char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", bcdev->chg_mode);
+}
+static CLASS_ATTR_RW(chg_mode);
+
+static int battery_chg_set_afp_mode(struct battery_chg_dev *bcdev)
+{
+	struct battery_charger_afp_mode_req_msg msg = { { 0 } };
+	int rc;
+
+	msg.hdr.owner = MSG_OWNER_BC;
+	msg.hdr.type = MSG_TYPE_REQ_RESP;
+	msg.hdr.opcode = BC_AFP_MODE_REQ_SET;
+	msg.afp_mode = bcdev->afp_mode_en;
+
+	rc = battery_chg_write(bcdev, &msg, sizeof(msg));
+	if (rc < 0)
+		pr_emerg("Failed to write afp mode: %d\n", rc);
+
+	return rc;
+}
+
+static ssize_t afp_mode_en_store(struct class *c, struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	if (kstrtobool(buf, &bcdev->afp_mode_en))
+		return -EINVAL;
+
+	battery_chg_set_afp_mode(bcdev);
+
+	return count;
+}
+
+static ssize_t afp_mode_en_show(struct class *c, struct class_attribute *attr,
+				char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", bcdev->afp_mode_en);
+}
+static CLASS_ATTR_RW(afp_mode_en);
+
+static int battery_chg_set_direct_charge_mode(struct battery_chg_dev *bcdev)
+{
+	struct battery_charger_direct_charge_mode_req_msg msg = { { 0 } };
+	int rc;
+
+	msg.hdr.owner = MSG_OWNER_BC;
+	msg.hdr.type = MSG_TYPE_REQ_RESP;
+	msg.hdr.opcode = BC_DIRECT_CHARGE_MODE_REQ_SET;
+	msg.direct_charge_mode = bcdev->direct_charge_mode_en;
+
+	rc = battery_chg_write(bcdev, &msg, sizeof(msg));
+	if (rc < 0)
+		pr_emerg("Failed to write direct charge mode: %d\n", rc);
+
+	return rc;
+}
+
+static ssize_t direct_charge_mode_en_store(struct class *c, struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	if (kstrtobool(buf, &bcdev->direct_charge_mode_en))
+		return -EINVAL;
+
+	battery_chg_set_direct_charge_mode(bcdev);
+
+	return count;
+}
+
+static ssize_t direct_charge_mode_en_show(struct class *c, struct class_attribute *attr,
+				char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", bcdev->direct_charge_mode_en);
+}
+static CLASS_ATTR_RW(direct_charge_mode_en);
+
+static ssize_t fake_cc_safety_level_store(struct class *c, struct class_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	if (kstrtoint(buf, 0, &bcdev->fake_cc_safety_level))
+		return -EINVAL;
+
+	return count;
+}
+
+static ssize_t fake_cc_safety_level_show(struct class *c, struct class_attribute *attr,
+				char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", bcdev->fake_cc_safety_level);
+}
+static CLASS_ATTR_RW(fake_cc_safety_level);
+
+static bool need_req_msg(enum power_supply_property prop)
+{
+	switch (prop) {
+	case POWER_SUPPLY_PROP_DEPLETED_INIT:
+	case POWER_SUPPLY_PROP_DEPLETED_VER:
+	case POWER_SUPPLY_PROP_DEPLETED_AVE:
+	case POWER_SUPPLY_PROP_DEPLETED_POS:
+	case POWER_SUPPLY_PROP_DEPLETED_RESULT:
+	case POWER_SUPPLY_PROP_CHARGING_CYCLE_INIT:
+	case POWER_SUPPLY_PROP_CHARGING_CYCLE_CC:
+	case POWER_SUPPLY_PROP_CHARGING_CYCLE_RTC:
+		return false;
+	default:
+		break;
+	}
+
+	return true;
+}
+
+static int offcharge_mode_set(const char *val, const struct kernel_param *kp)
+{
+	int ret,value;
+	struct battery_chg_dev *bcdev = the_bcdev;
+
+	if (bcdev == NULL) {
+		pr_err("Battery power_supply is null\n");
+		return -EINVAL;
+	}
+
+	ret = kstrtoint(val, 0, &value);
+
+	if(!ret) {
+		if(value == 1)
+			bcdev->offcharge_mode = true;
+		else if(value == 0)
+			bcdev->offcharge_mode = false;
+	}
+
+	pr_info("%s offcharge mode is %d \n", __func__, value);
+
+	return ret;
+}
+
+static int offcharge_mode_get(char *buf, const struct kernel_param *kp)
+{
+	int ret;
+	struct battery_chg_dev *bcdev = the_bcdev;
+
+	if (bcdev == NULL) {
+		pr_err("Battery power_supply is null\n");
+		return -EINVAL;
+	}
+
+	ret = sprintf(buf, "%d", bcdev->offcharge_mode);
+
+	return ret;
+}
+module_param_call(offcharge_mode, offcharge_mode_set, offcharge_mode_get, NULL, 0644);
+#endif /* CONFIG_BATTERY_SHARP */
+
 static struct attribute *battery_class_attrs[] = {
 	&class_attr_soh.attr,
 	&class_attr_resistance.attr,
@@ -1799,6 +2657,21 @@ static struct attribute *battery_class_attrs[] = {
 	&class_attr_restrict_cur.attr,
 	&class_attr_usb_real_type.attr,
 	&class_attr_usb_typec_compliant.attr,
+#ifdef CONFIG_BATTERY_SHARP
+	&class_attr_diag_mode.attr,
+	&class_attr_constant_charge_current_max.attr,
+	&class_attr_input_suspend.attr,
+	&class_attr_input_current_max.attr,
+	&class_attr_voltage_max.attr,
+	&class_attr_battery_charging_enabled.attr,
+	&class_attr_chg_mode.attr,
+	&class_attr_afp_mode_en.attr,
+	&class_attr_direct_charge_mode_en.attr,
+	&class_attr_capacity.attr,
+	&class_attr_fake_cc_safety_level.attr,
+	&class_attr_debug_usb_therm.attr,
+	&class_attr_typec_safety_disabled.attr,
+#endif /* CONFIG_BATTERY_SHARP */
 	NULL,
 };
 ATTRIBUTE_GROUPS(battery_class);
@@ -1845,8 +2718,23 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 	of_property_read_string(node, "qcom,wireless-fw-name",
 				&bcdev->wls_fw_name);
 
+#ifdef CONFIG_BATTERY_SHARP
+	rc = read_property_id(bcdev, pst, BATT_MODEL_NAME);
+	if (rc < 0) {
+		pr_err("Failed to read prop BATT_MODEL_NAME, rc=%d\n", rc);
+		return 0;
+	}
+	if (bcdev->evt_battery_detected) {
+		rc = of_property_count_elems_of_size(node, "sharp,thermal-mitigation-evt",
+							sizeof(u32));
+	} else {
+		rc = of_property_count_elems_of_size(node, "qcom,thermal-mitigation",
+							sizeof(u32));
+	}
+#else
 	rc = of_property_count_elems_of_size(node, "qcom,thermal-mitigation",
 						sizeof(u32));
+#endif /* CONFIG_BATTERY_SHARP */
 	if (rc <= 0)
 		return 0;
 
@@ -1862,8 +2750,18 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 	prev = pst->prop[BATT_CHG_CTRL_LIM_MAX];
 
 	for (i = 0; i < len; i++) {
+#ifdef CONFIG_BATTERY_SHARP
+		if (bcdev->evt_battery_detected) {
+			rc = of_property_read_u32_index(node, "sharp,thermal-mitigation-evt",
+							i, &val);
+		} else {
+			rc = of_property_read_u32_index(node, "qcom,thermal-mitigation",
+							i, &val);
+		}
+#else
 		rc = of_property_read_u32_index(node, "qcom,thermal-mitigation",
 						i, &val);
+#endif /* CONFIG_BATTERY_SHARP */
 		if (rc < 0)
 			return rc;
 
@@ -1889,8 +2787,18 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 
 	bcdev->thermal_levels[0] = pst->prop[BATT_CHG_CTRL_LIM_MAX];
 
+#ifdef CONFIG_BATTERY_SHARP
+	if (bcdev->evt_battery_detected) {
+		rc = of_property_read_u32_array(node, "sharp,thermal-mitigation-evt",
+						&bcdev->thermal_levels[1], len);
+	} else {
+		rc = of_property_read_u32_array(node, "qcom,thermal-mitigation",
+						&bcdev->thermal_levels[1], len);
+	}
+#else
 	rc = of_property_read_u32_array(node, "qcom,thermal-mitigation",
 					&bcdev->thermal_levels[1], len);
+#endif /* CONFIG_BATTERY_SHARP */
 	if (rc < 0) {
 		pr_err("Error in reading qcom,thermal-mitigation, rc=%d\n", rc);
 		return rc;
@@ -1936,53 +2844,16 @@ static int battery_chg_ship_mode(struct notifier_block *nb, unsigned long code,
 	return NOTIFY_DONE;
 }
 
-static int register_extcon_conn_type(struct battery_chg_dev *bcdev)
-{
-	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_USB];
-	int rc;
-
-	rc = read_property_id(bcdev, pst, USB_CONNECTOR_TYPE);
-	if (rc < 0) {
-		pr_err("Failed to read prop USB_CONNECTOR_TYPE, rc=%d\n",
-			rc);
-		return rc;
-	}
-
-	bcdev->connector_type = pst->prop[USB_CONNECTOR_TYPE];
-	bcdev->usb_prev_mode = EXTCON_NONE;
-
-	bcdev->extcon = devm_extcon_dev_allocate(bcdev->dev,
-						bcdev_usb_extcon_cable);
-	if (IS_ERR(bcdev->extcon)) {
-		rc = PTR_ERR(bcdev->extcon);
-		pr_err("Failed to allocate extcon device rc=%d\n", rc);
-		return rc;
-	}
-
-	rc = devm_extcon_dev_register(bcdev->dev, bcdev->extcon);
-	if (rc < 0) {
-		pr_err("Failed to register extcon device rc=%d\n", rc);
-		return rc;
-	}
-	rc = extcon_set_property_capability(bcdev->extcon, EXTCON_USB,
-					    EXTCON_PROP_USB_SS);
-	rc |= extcon_set_property_capability(bcdev->extcon,
-					     EXTCON_USB_HOST, EXTCON_PROP_USB_SS);
-	if (rc < 0)
-		pr_err("failed to configure extcon capabilities rc=%d\n", rc);
-	else
-		pr_debug("Registered extcon, connector_type %s\n",
-			 bcdev->connector_type ? "uusb" : "Typec");
-
-	return rc;
-}
-
 static int battery_chg_probe(struct platform_device *pdev)
 {
 	struct battery_chg_dev *bcdev;
 	struct device *dev = &pdev->dev;
 	struct pmic_glink_client_data client_data = { };
 	int rc, i;
+#ifdef CONFIG_BATTERY_SHARP
+	struct psy_state *pst_bat = NULL;
+	const int INIT_VAL        = -1;
+#endif /* CONFIG_BATTERY_SHARP */
 
 	bcdev = devm_kzalloc(&pdev->dev, sizeof(*bcdev), GFP_KERNEL);
 	if (!bcdev)
@@ -2014,12 +2885,20 @@ static int battery_chg_probe(struct platform_device *pdev)
 	if (!bcdev->psy_list[PSY_TYPE_BATTERY].model)
 		return -ENOMEM;
 
+#ifdef CONFIG_BATTERY_SHARP
+	the_bcdev = bcdev;
+#endif /* CONFIG_BATTERY_SHARP */
+
 	mutex_init(&bcdev->rw_lock);
 	init_completion(&bcdev->ack);
 	init_completion(&bcdev->fw_buf_ack);
 	init_completion(&bcdev->fw_update_ack);
 	INIT_WORK(&bcdev->subsys_up_work, battery_chg_subsys_up_work);
 	INIT_WORK(&bcdev->usb_type_work, battery_chg_update_usb_type_work);
+#ifdef CONFIG_BATTERY_SHARP
+	INIT_WORK(&bcdev->chg_ctrl_limit_work, battery_chg_update_chg_ctrl_limit_work);
+	INIT_WORK(&bcdev->restart_work, battery_restart_work);
+#endif /* CONFIG_BATTERY_SHARP */
 	atomic_set(&bcdev->state, PMIC_GLINK_STATE_UP);
 	bcdev->dev = dev;
 
@@ -2049,6 +2928,24 @@ static int battery_chg_probe(struct platform_device *pdev)
 		goto error;
 	}
 
+#ifdef CONFIG_BATTERY_SHARP
+	bcdev->afp_mode_en = false;
+	bcdev->direct_charge_mode_en = false;
+	bcdev->fake_cc_safety_level = -1;
+	bcdev->offcharge_mode = false;
+
+	pst_bat = &bcdev->psy_list[PSY_TYPE_BATTERY];
+	if (pst_bat) {
+		pst_bat->prop[BATT_DEPLETED_INIT]       = INIT_VAL;
+		pst_bat->prop[BATT_DEPLETED_VER]        = INIT_VAL;
+		pst_bat->prop[BATT_DEPLETED_AVE]        = INIT_VAL;
+		pst_bat->prop[BATT_DEPLETED_POS]        = INIT_VAL;
+		pst_bat->prop[BATT_DEPLETED_RESULT]     = INIT_VAL;
+		pst_bat->prop[BATT_CHARGING_CYCLE_INIT] = INIT_VAL;
+		pst_bat->prop[BATT_CHARGING_CYCLE_CC]   = INIT_VAL;
+		pst_bat->prop[BATT_CHARGING_CYCLE_RTC]  = INIT_VAL;
+	}
+#endif /* CONFIG_BATTERY_SHARP */
 	bcdev->restrict_fcc_ua = DEFAULT_RESTRICT_FCC_UA;
 	platform_set_drvdata(pdev, bcdev);
 	bcdev->fake_soc = -EINVAL;
@@ -2067,19 +2964,6 @@ static int battery_chg_probe(struct platform_device *pdev)
 	battery_chg_add_debugfs(bcdev);
 	battery_chg_notify_enable(bcdev);
 	device_init_wakeup(bcdev->dev, true);
-	rc = register_extcon_conn_type(bcdev);
-	if (rc < 0)
-		dev_warn(dev, "Failed to register extcon rc=%d\n", rc);
-
-	if (bcdev->connector_type == USB_CONNECTOR_TYPE_MICRO_USB) {
-		bcdev->typec_class = qti_typec_class_init(bcdev->dev);
-		if (IS_ERR_OR_NULL(bcdev->typec_class)) {
-			dev_err(dev, "Failed to init typec class err=%d\n",
-				PTR_ERR(bcdev->typec_class));
-			return PTR_ERR(bcdev->typec_class);
-		}
-	}
-
 	schedule_work(&bcdev->usb_type_work);
 
 	return 0;
@@ -2100,7 +2984,6 @@ static int battery_chg_remove(struct platform_device *pdev)
 	debugfs_remove_recursive(bcdev->debugfs_dir);
 	class_unregister(&bcdev->battery_class);
 	unregister_reboot_notifier(&bcdev->reboot_notifier);
-	qti_typec_class_deinit(bcdev->typec_class);
 	rc = pmic_glink_unregister_client(bcdev->client);
 	if (rc < 0) {
 		pr_err("Error unregistering from pmic_glink, rc=%d\n", rc);

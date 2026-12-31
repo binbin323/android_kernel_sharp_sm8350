@@ -274,6 +274,8 @@
 #define KEY_F23			193
 #define KEY_F24			194
 
+#define KEY_VOICESEARCH	196
+
 #define KEY_PLAYCD		200
 #define KEY_PAUSECD		201
 #define KEY_PROG3		202

@@ -1276,6 +1276,9 @@ static struct clk_rcg2 cam_cc_jpeg_clk_src = {
 
 static const struct freq_tbl ftbl_cam_cc_mclk0_clk_src[] = {
 	F(19200000, P_BI_TCXO, 1, 0, 0),
+/* SHLOCAL_CAMERA_DRIVER-> */
+	F(22857142, P_CAM_CC_PLL2_OUT_EARLY, 1, 1, 42),
+/* SHLOCAL_CAMERA_DRIVER<- */
 	F(24000000, P_CAM_CC_PLL2_OUT_EARLY, 10, 1, 4),
 	F(68571429, P_CAM_CC_PLL2_OUT_EARLY, 14, 0, 0),
 	{ }

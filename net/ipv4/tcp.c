@@ -267,6 +267,9 @@
 #include <linux/slab.h>
 #include <linux/errqueue.h>
 #include <linux/static_key.h>
+#ifdef CONFIG_SHARP_PNP_SLEEP_SLEEPLOG
+#include <linux/uid_stat.h>
+#endif /* CONFIG_SHARP_PNP_SLEEP_SLEEPLOG */
 
 #include <net/icmp.h>
 #include <net/inet_common.h>
@@ -1421,6 +1424,11 @@ out:
 	}
 out_nopush:
 	sock_zerocopy_put(uarg);
+#ifdef CONFIG_SHARP_PNP_SLEEP_SLEEPLOG
+	if (copied + copied_syn)
+		uid_stat_tcp_snd(from_kuid(&init_user_ns, current_uid()),
+				 copied + copied_syn);
+#endif /* CONFIG_SHARP_PNP_SLEEP_SLEEPLOG */
 	return copied + copied_syn;
 
 do_error:
@@ -1697,6 +1705,10 @@ int tcp_read_sock(struct sock *sk, read_descriptor_t *desc,
 	if (copied > 0) {
 		tcp_recv_skb(sk, seq, &offset);
 		tcp_cleanup_rbuf(sk, copied);
+#ifdef CONFIG_SHARP_PNP_SLEEP_SLEEPLOG
+		uid_stat_tcp_rcv(from_kuid(&init_user_ns, current_uid()),
+				 copied);
+#endif /* CONFIG_SHARP_PNP_SLEEP_SLEEPLOG */
 	}
 	return copied;
 }
@@ -2210,6 +2222,11 @@ found_fin_ok:
 		}
 	}
 
+#ifdef CONFIG_SHARP_PNP_SLEEP_SLEEPLOG
+	if (copied > 0)
+		uid_stat_tcp_rcv(from_kuid(&init_user_ns, current_uid()),
+				 copied);
+#endif /* CONFIG_SHARP_PNP_SLEEP_SLEEPLOG */
 	return copied;
 
 out:
@@ -2218,6 +2235,11 @@ out:
 
 recv_urg:
 	err = tcp_recv_urg(sk, msg, len, flags);
+#ifdef CONFIG_SHARP_PNP_SLEEP_SLEEPLOG
+	if (err > 0)
+		uid_stat_tcp_rcv(from_kuid(&init_user_ns, current_uid()),
+				 err);
+#endif /* CONFIG_SHARP_PNP_SLEEP_SLEEPLOG */
 	goto out;
 
 recv_sndq:

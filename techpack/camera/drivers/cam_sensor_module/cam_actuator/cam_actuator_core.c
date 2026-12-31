@@ -192,6 +192,11 @@ static int32_t cam_actuator_i2c_modes_util(
 	} else if (i2c_list->op_code == CAM_SENSOR_I2C_POLL) {
 		size = i2c_list->i2c_settings.size;
 		for (i = 0; i < size; i++) {
+/* SHLOCAL_CAMERA_DRIVERS-> */
+			if(i2c_list->i2c_settings.reg_setting[i].data_mask == 0xFFFF){
+				i2c_list->i2c_settings.reg_setting[i].data_mask = 0x1F;
+			}
+/* SHLOCAL_CAMERA_DRIVERS<- */
 			rc = camera_io_dev_poll(
 			io_master_info,
 			i2c_list->i2c_settings.reg_setting[i].reg_addr,

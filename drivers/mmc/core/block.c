@@ -49,6 +49,9 @@
 
 #include "queue.h"
 #include "block.h"
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+#include "mmc_sd_battlog.h"
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
 #include "core.h"
 #include "card.h"
 #include "crypto.h"
@@ -64,13 +67,22 @@ MODULE_ALIAS("mmc:block");
 #endif
 #define MODULE_PARAM_PREFIX "mmcblk."
 
+#ifdef CONFIG_SHARP_MMC_SD
+#define LOOP_COUNT_INIT (2048)
+#define LOOP_COUNT_WAIT_MS (1)
+#endif /* CONFIG_SHARP_MMC_SD */
+
 /*
  * Set a 10 second timeout for polling write request busy state. Note, mmc core
  * is setting a 3 second timeout for SD cards, and SDHCI has long had a 10
  * second software timer to timeout the whole request, so 10 seconds should be
  * ample.
  */
+#ifdef CONFIG_SHARP_MMC_SD
+#define MMC_BLK_TIMEOUT_MS  (5 * 1000)
+#else /* CONFIG_SHARP_MMC_SD */
 #define MMC_BLK_TIMEOUT_MS  (10 * 1000)
+#endif /* CONFIG_SHARP_MMC_SD */
 #define MMC_SANITIZE_REQ_TIMEOUT 240000
 #define MMC_EXTRACT_INDEX_FROM_ARG(x) ((x & 0x00FF0000) >> 16)
 #define MMC_EXTRACT_VALUE_FROM_ARG(x) ((x & 0x0000FF00) >> 8)
@@ -174,6 +186,218 @@ static void mmc_blk_rw_rq_prep(struct mmc_queue_req *mqrq,
 			       int disable_multi,
 			       struct mmc_queue *mq);
 static void mmc_blk_hsq_req_done(struct mmc_request *mrq);
+
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+static mmc_sd_batlog_err_cmd  mmc_sd_battlog_err_cmd;
+static mmc_sd_batlog_err_type mmc_sd_battlog_err_type;
+static int mmc_sd_battlog_err_ignore;
+
+int mmc_sd_detection_status_check(struct mmc_host *host)
+{
+	int status;
+
+	if (!host) {
+		pr_info("%s: host is NULL\n",  __func__);
+		return 0;
+	}
+
+	if (host->card && !mmc_card_sd(host->card))
+		return 0;
+
+	if (host->card)
+		status = 1;
+	else
+		status = 0;
+
+	return status;
+}
+
+void mmc_sd_post_detection(struct mmc_host *host, mmc_sd_batlog_detect detect)
+{
+	shbattlog_info_t info = {0};
+
+	if (!host) {
+		pr_info("%s: host is NULL\n",  __func__);
+		return;
+	}
+
+	if (host->card && !mmc_card_sd(host->card))
+		return;
+
+	if ((detect < 0)  || (SD_DETECT_MAX <= detect)) {
+		pr_err("%s: detect = %d out of range.\n", __func__, detect);
+		return;
+	}
+
+	info.event_num = BATTLOG_EVENT_SD_DETECT_BASE + detect;
+#ifdef CONFIG_SHARP_SHTERM
+	shterm_k_set_event(&info);
+#endif /* CONFIG_SHARP_SHTERM */
+}
+
+void mmc_sd_set_err_cmd_type(struct mmc_host *host,
+						u32 cmd, mmc_sd_batlog_err_type type)
+{
+	mmc_sd_batlog_err_cmd err_cmd = 0;
+	int ignore = 0;
+
+	if (!host) {
+		pr_info("%s: host is NULL\n",  __func__);
+		return;
+	}
+
+	if (host->card && !mmc_card_sd(host->card))
+		return;
+
+	switch (cmd) {
+		/* Caution: don't know whether this cmd means CMD or ACMD. */
+		/* ACMD18,25,26,38,43-49,52-54 are for security features. */
+		/* mmc_sd_battlog_err_cmd = MMC_ERROR_SECURE; */
+
+		/* CMD52, 5 is for SDIO, so ignore them. */
+	case 52:
+	case 5:
+		err_cmd = MMC_ERROR_SDIO;
+		ignore = 1;
+		break;
+
+	case MMC_READ_SINGLE_BLOCK: /* 17 */
+	case MMC_READ_MULTIPLE_BLOCK: /* 18 */
+		err_cmd = MMC_ERROR_READ;
+		break;
+
+	case MMC_WRITE_BLOCK: /* 24 */
+	case MMC_WRITE_MULTIPLE_BLOCK: /* 25 */
+		err_cmd = MMC_ERROR_WRITE;
+		break;
+
+		/* CMD19 is for TUNING, so ignore them. */
+	case 19:
+		ignore = 1;
+	default:
+		err_cmd = MMC_ERROR_MISC;
+		break;
+	}
+
+	if ((type < 0) || (_MMC_ERR_TYPE_MAX <= type)) {
+		pr_err("%s: type = %d is out of range.(0, 1 -%d)\n", __func__, type,
+			_MMC_ERR_TYPE_MAX);
+		type = 0; /* _UNKNOWN */
+	}
+
+	if ((mmc_sd_battlog_err_cmd != 0) ||
+		(mmc_sd_battlog_err_type != 0)) {
+		return;
+	}
+
+	if (!mmc_sd_detection_status_check(host)) {
+		ignore = 1;
+	}
+
+	if (ignore == 0) {
+		mmc_sd_battlog_err_cmd = err_cmd;
+		mmc_sd_battlog_err_type = type;
+	}
+	mmc_sd_battlog_err_ignore = ignore;
+}
+
+void mmc_sd_post_err_result(struct mmc_card *card)
+{
+	shbattlog_info_t info = {0};
+
+	static struct timespec64 last_post_time;
+	struct timespec64 now, elapsed;
+	unsigned long elapsed_s = 0;
+	static bool first_time_post = false;
+	int post = 0;
+
+	if (!mmc_card_sd(card))
+		return;
+
+	ktime_get_real_ts64(&now);
+
+	if (!first_time_post) {
+		post = 1;
+	} else {
+		elapsed = timespec64_sub(now, last_post_time);
+		elapsed_s = (unsigned long)elapsed.tv_sec;
+
+		if ((3 * 60) < elapsed_s)
+			post = 1;
+	}
+
+	if (!mmc_sd_battlog_err_ignore) {
+		if (post) {
+			info.event_num = BATTLOG_EVENT_SD_ERROR_BASE
+				+ (mmc_sd_battlog_err_cmd * _MMC_ERR_TYPE_MAX)
+				+ mmc_sd_battlog_err_type;
+#ifdef CONFIG_SHARP_SHTERM
+			shterm_k_set_event(&info);
+#endif /* CONFIG_SHARP_SHTERM */
+			ktime_get_real_ts64(&last_post_time);
+			first_time_post = true;
+		}
+	}
+
+	mmc_sd_battlog_err_ignore = 0;
+	mmc_sd_battlog_err_cmd = 0;
+	mmc_sd_battlog_err_type = 0;
+}
+
+void mmc_sd_post_err_result_polling_to(struct mmc_card *card)
+{
+	shbattlog_info_t info = {0};
+
+	static struct timespec64 last_post_time;
+	struct timespec64 now, elapsed;
+	unsigned long elapsed_s = 0;
+	static bool first_time_post = false;
+	int post = 0;
+
+	if (!mmc_card_sd(card))
+		return;
+
+	ktime_get_real_ts64(&now);
+
+	if (!first_time_post) {
+		post = 1;
+	} else {
+		elapsed = timespec64_sub(now, last_post_time);
+		elapsed_s = (unsigned long)elapsed.tv_sec;
+
+		if ((3 * 60) < elapsed_s)
+			post = 1;
+	}
+
+	if (post) {
+		info.event_num = BATTLOG_EVENT_SD_ERROR_BASE
+			+ (MMC_ERROR_UNKNOWN * _MMC_ERR_TYPE_MAX)
+			+ _OTHER_ERROR;
+#ifdef CONFIG_SHARP_SHTERM
+		shterm_k_set_event(&info);
+#endif /* CONFIG_SHARP_SHTERM */
+		ktime_get_real_ts64(&last_post_time);
+		first_time_post = true;
+	}
+}
+
+void mmc_sd_post_dev_info(struct mmc_host *host)
+{
+
+	if (!host) {
+		pr_info("%s: host is NULL\n",  __func__);
+		return;
+	}
+
+	if (host->card && !mmc_card_sd(host->card))
+		return;
+
+#ifdef CONFIG_SHARP_SHTERM
+	shterm_k_set_info(SHTERM_INFO_SD, 1);
+	shterm_k_set_info(SHTERM_INFO_SD, 0);
+#endif /* CONFIG_SHARP_SHTERM */
+}
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
 
 static struct mmc_blk_data *mmc_blk_get(struct gendisk *disk)
 {
@@ -459,8 +683,25 @@ static int card_busy_detect(struct mmc_card *card, unsigned int timeout_ms,
 	int err = 0;
 	u32 status;
 
+#ifdef CONFIG_SHARP_MMC_SD
+	u32 loop_count = LOOP_COUNT_INIT;
+#endif /* CONFIG_SHARP_MMC_SD */
+
 	do {
 		bool done = time_after(jiffies, timeout);
+
+#ifdef CONFIG_SHARP_MMC_SD
+		if (loop_count >1)
+			loop_count--;
+		else {
+			if (loop_count) {
+				pr_warning("%s: warning slow device detected\n",
+				        mmc_hostname(card->host));
+				loop_count--;
+			}
+			usleep_range(LOOP_COUNT_WAIT_MS*1000, LOOP_COUNT_WAIT_MS*1000+1);
+		}
+#endif /* CONFIG_SHARP_MMC_SD */
 
 		err = __mmc_send_status(card, &status, 5);
 		if (err) {
@@ -481,6 +722,9 @@ static int card_busy_detect(struct mmc_card *card, unsigned int timeout_ms,
 			dev_err(mmc_dev(card->host),
 				"Card stuck in wrong state! %s status: %#x\n",
 				 __func__, status);
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+			mmc_sd_post_err_result_polling_to(card);
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
 			return -ETIMEDOUT;
 		}
 
@@ -1009,6 +1253,11 @@ static int mmc_blk_reset(struct mmc_blk_data *md, struct mmc_host *host,
 			 int type)
 {
 	int err;
+
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+	if (md->reset_done & type)
+		mmc_sd_post_err_result(host->card);
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
 
 	if (md->reset_done & type)
 		return -EEXIST;
@@ -1731,31 +1980,31 @@ static void mmc_blk_read_single(struct mmc_queue *mq, struct request *req)
 	struct mmc_card *card = mq->card;
 	struct mmc_host *host = card->host;
 	blk_status_t error = BLK_STS_OK;
-	int retries = 0;
 
 	do {
 		u32 status;
 		int err;
+		int retries = 0;
 
-		mmc_blk_rw_rq_prep(mqrq, card, 1, mq);
+		while (retries++ <= MMC_READ_SINGLE_RETRIES) {
+			mmc_blk_rw_rq_prep(mqrq, card, 1, mq);
 
-		mmc_wait_for_req(host, mrq);
+			mmc_wait_for_req(host, mrq);
 
-		err = mmc_send_status(card, &status);
-		if (err)
-			goto error_exit;
-
-		if (!mmc_host_is_spi(host) &&
-		    !mmc_blk_in_tran_state(status)) {
-			err = mmc_blk_fix_state(card, req);
+			err = mmc_send_status(card, &status);
 			if (err)
 				goto error_exit;
+
+			if (!mmc_host_is_spi(host) &&
+			    !mmc_blk_in_tran_state(status)) {
+				err = mmc_blk_fix_state(card, req);
+				if (err)
+					goto error_exit;
+			}
+
+			if (!mrq->cmd->error)
+				break;
 		}
-
-		if (mrq->cmd->error && retries++ < MMC_READ_SINGLE_RETRIES)
-			continue;
-
-		retries = 0;
 
 		if (mrq->cmd->error ||
 		    mrq->data->error ||
@@ -1977,6 +2226,10 @@ static void mmc_blk_mq_complete_rq(struct mmc_queue *mq, struct request *req)
 {
 	struct mmc_queue_req *mqrq = req_to_mmc_queue_req(req);
 	unsigned int nr_bytes = mqrq->brq.data.bytes_xfered;
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+    struct mmc_blk_data *md = mq->blkdata;
+    struct mmc_card *card = md->queue.card;
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
 
 	if (nr_bytes) {
 		if (blk_update_request(req, BLK_STS_OK, nr_bytes))
@@ -1985,12 +2238,18 @@ static void mmc_blk_mq_complete_rq(struct mmc_queue *mq, struct request *req)
 			__blk_mq_end_request(req, BLK_STS_OK);
 	} else if (!blk_rq_bytes(req)) {
 		__blk_mq_end_request(req, BLK_STS_IOERR);
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+        mmc_sd_post_err_result( card );
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
 	} else if (mqrq->retries++ < MMC_MAX_RETRIES) {
 		blk_mq_requeue_request(req, true);
 	} else {
 		if (mmc_card_removed(mq->card))
 			req->rq_flags |= RQF_QUIET;
 		blk_mq_end_request(req, BLK_STS_IOERR);
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+        mmc_sd_post_err_result( card );
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
 	}
 }
 
@@ -2347,6 +2606,9 @@ enum mmc_issued mmc_blk_mq_issue_rq(struct mmc_queue *mq, struct request *req)
 			break;
 		case REQ_OP_READ:
 		case REQ_OP_WRITE:
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+			mmc_sd_post_dev_info(card->host);
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
 			if (mq->use_cqe)
 				ret = mmc_blk_cqe_issue_rw_rq(mq, req);
 			else

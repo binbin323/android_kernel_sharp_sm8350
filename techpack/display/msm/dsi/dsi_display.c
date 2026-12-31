@@ -7,6 +7,11 @@
 #include <linux/of.h>
 #include <linux/of_gpio.h>
 #include <linux/err.h>
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00025 */
+#ifdef CONFIG_SHARP_SHTERM
+#include <misc/shterm_k.h>
+#endif /* CONFIG_SHARP_SHTERM */
+#endif /* CONFIG_SHARP_DISPLAY */
 
 #include "msm_drv.h"
 #include "sde_connector.h"
@@ -20,6 +25,38 @@
 #include "dsi_pwr.h"
 #include "sde_dbg.h"
 #include "dsi_parser.h"
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00004 */
+#include "../sharp/drm_proc.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00029 */
+#include "video/mipi_display.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00012 */
+#include "../sharp/drm_notify.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00015 */
+#include "../sharp/drm_det.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+#include <linux/kernel.h>
+#include <video/mipi_display.h>
+#include "../sharp/drm_cmn.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
+#include "../sharp/drm_bias.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00042 */
+#include "../sharp/drm_voltage_control.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+#include "../sharp/drm_oneshot.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00049 */
+#include "../sharp/drm_peak_brightness_ctrl.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00053 */
+#include "../sharp/drm_gmm.h"
+#endif /* CONFIG_SHARP_DISPLAY */
 
 #define to_dsi_display(x) container_of(x, struct dsi_display, host)
 #define INT_BASE_10 10
@@ -210,9 +247,21 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 	u32 bl_scale, bl_scale_sv;
 	u64 bl_temp;
 	int rc = 0;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00003 */
+	struct msm_drm_private *priv = NULL;
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	if (dsi_display == NULL || dsi_display->panel == NULL)
 		return -EINVAL;
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00003 */
+	priv = dsi_display->drm_dev->dev_private;
+
+	if ((priv != NULL) && (priv->upper_unit_is_connected == DRM_UPPER_UNIT_IS_NOT_CONNECTED)) {
+		DSI_DEBUG("%s: upper unit is not connected\n", __func__);
+		return 0;
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	panel = dsi_display->panel;
 
@@ -253,8 +302,17 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 		goto error;
 	}
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+	mutex_unlock(&panel->panel_lock);
+	drm_oneshot_hz_recovery(true);
+	return rc;
+
 error:
 	mutex_unlock(&panel->panel_lock);
+#else
+error:
+	mutex_unlock(&panel->panel_lock);
+#endif /* CONFIG_SHARP_DISPLAY */
 	return rc;
 }
 
@@ -351,6 +409,29 @@ done:
 	mutex_unlock(&m_ctrl->ctrl->ctrl_lock);
 	return rc;
 }
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00004 */
+int dsi_display_cmd_engine_ctrl(struct dsi_display *display, u8 onoff)
+{
+	int ret;
+
+	pr_debug("%s: %s cmd engine\n", __func__,
+				(onoff ? "enable" : "disable"));
+
+	if (onoff) {
+		ret = dsi_display_cmd_engine_enable(display);
+	} else {
+		ret = dsi_display_cmd_engine_disable(display);
+	}
+	if (ret) {
+		pr_err("%s : failed to %s cmd engine, rc = %d\n", __func__,
+				(onoff ? "enable" : "disable"), ret);
+		return ret;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
 
 static void dsi_display_aspace_cb_locked(void *cb_data, bool is_detach)
 {
@@ -1508,7 +1589,9 @@ static ssize_t debugfs_esd_trigger_check(struct file *file,
 	struct dsi_display *display = file->private_data;
 	char *buf;
 	int rc = 0;
+#ifndef CONFIG_SHARP_DISPLAY /* CUST_ID_00015 */
 	struct drm_panel_esd_config *esd_config = &display->panel->esd_config;
+#endif /* CONFIG_SHARP_DISPLAY */
 	u32 esd_trigger;
 	size_t len;
 
@@ -1527,12 +1610,12 @@ static ssize_t debugfs_esd_trigger_check(struct file *file,
 	if (!display->panel ||
 		atomic_read(&display->panel->esd_recovery_pending))
 		return user_len;
-
+#ifndef CONFIG_SHARP_DISPLAY /* CUST_ID_00015 */
 	if (!esd_config->esd_enabled) {
 		DSI_ERR("ESD feature is not enabled\n");
 		return -EINVAL;
 	}
-
+#endif /* CONFIG_SHARP_DISPLAY */
 	buf = kzalloc(ESD_TRIGGER_STRING_MAX_LEN, GFP_KERNEL);
 	if (!buf)
 		return -ENOMEM;
@@ -3305,9 +3388,25 @@ static ssize_t dsi_host_transfer(struct mipi_dsi_host *host,
 				(display->enabled))
 			cmd_flags |= DSI_CTRL_CMD_CUSTOM_DMA_SCHED;
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00029 */
+		if ((msg->type == MIPI_DSI_DCS_READ) ||
+			(msg->type == MIPI_DSI_GENERIC_READ_REQUEST_0_PARAM) ||
+			(msg->type == MIPI_DSI_GENERIC_READ_REQUEST_1_PARAM) ||
+			(msg->type == MIPI_DSI_GENERIC_READ_REQUEST_2_PARAM)) {
+			cmd_flags |= DSI_CTRL_CMD_READ;
+		}
+		if (msg->flags & MIPI_DSI_MSG_LASTCOMMAND) {
+			cmd_flags |= DSI_CTRL_CMD_LAST_COMMAND;
+		}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 		rc = dsi_ctrl_cmd_transfer(display->ctrl[ctrl_idx].ctrl, msg,
 				&cmd_flags);
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00029 */
+		if (rc < 0) {
+#else /* CONFIG_SHARP_DISPLAY */
 		if (rc) {
+#endif /* CONFIG_SHARP_DISPLAY */
 			DSI_ERR("[%s] cmd transfer failed, rc=%d\n",
 			       display->name, rc);
 			goto error_disable_cmd_engine;
@@ -5725,6 +5824,29 @@ static int dsi_display_bind(struct device *dev,
 	/* register te irq handler */
 	dsi_display_register_te_irq(display);
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00004 */
+	rc = drm_proc_init(display);
+	if (rc) {
+		pr_err("%s: failed to drm_proc_init, rc=%d\n", __func__, rc);
+		rc = 0;
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00012 */
+	rc = drm_notify_create_sysfs(display);
+	if (rc) {
+		DSI_ERR("%s: failed to drm_notify_create_sysfs, rc=%d\n",
+								__func__, rc);
+		rc = 0;
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00015 */
+	rc = drm_det_init(display);
+	if (rc) {
+		DSI_ERR("%s: failed to drm_det_init, rc=%d\n", __func__, rc);
+		rc = 0;
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	msm_register_vm_event(master, dev, &vm_event_ops, (void *)display);
 
 	goto error;
@@ -5773,6 +5895,10 @@ static void dsi_display_unbind(struct device *dev,
 		DSI_ERR("invalid display\n");
 		return;
 	}
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00012 */
+	drm_notify_remove_sysfs(display);
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	mutex_lock(&display->display_lock);
 
@@ -5830,6 +5956,10 @@ static int dsi_display_init(struct dsi_display *display)
 		DSI_ERR("device init failed, rc=%d\n", rc);
 		goto end;
 	}
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00041 */
+	drm_cmn_init();
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	/*
 	 * Vote on panel regulator is added to make sure panel regulators
@@ -6917,6 +7047,7 @@ int dsi_display_get_modes(struct dsi_display *display,
 		/* Setup widebus support */
 		display_mode.priv_info->widebus_support =
 				ctrl->ctrl->hw.widebus_support;
+
 		num_dfps_rates = ((!dfps_caps.dfps_support ||
 			is_cmd_mode) ? 1 : dfps_caps.dfps_list_len);
 
@@ -7141,6 +7272,9 @@ int dsi_display_find_mode(struct dsi_display *display,
 		if (cmp->timing.v_active == m->timing.v_active &&
 			cmp->timing.h_active == m->timing.h_active &&
 			cmp->timing.refresh_rate == m->timing.refresh_rate &&
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00040 */
+			cmp->timing.h_skew == m->timing.h_skew &&
+#endif /* CONFIG_SHARP_DISPLAY */
 			cmp->panel_mode == m->panel_mode &&
 			cmp->pixel_clk_khz == m->pixel_clk_khz) {
 			*out_mode = m;
@@ -7355,6 +7489,13 @@ int dsi_display_set_mode(struct dsi_display *display,
 		goto error;
 	}
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00040 */
+	if (timing.h_skew)
+		DSI_INFO("mdp_transfer_time=%d, hactive=%d, vactive=%d, fps=%d\n",
+			adj_mode.priv_info->mdp_transfer_time_us,
+			timing.h_active, timing.v_active, timing.h_skew);
+	else
+#endif /* CONFIG_SHARP_DISPLAY */
 	DSI_INFO("mdp_transfer_time=%d, hactive=%d, vactive=%d, fps=%d\n",
 			adj_mode.priv_info->mdp_transfer_time_us,
 			timing.h_active, timing.v_active, timing.refresh_rate);
@@ -8203,6 +8344,31 @@ int dsi_display_enable(struct dsi_display *display)
 		}
 
 		display->panel->panel_initialized = true;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00042 */
+		display->panel->power_mode = SDE_MODE_DPMS_ON;
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+		display->panel->mfr = MFR_INIT_VALUE_PANEL_ON;
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
+		display->panel->bias_register = drm_bias_get_otp_voltage();
+		drm_bias_enable(true);
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00042 */
+		drm_voltage_control_enable(true);
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00049 */
+		drm_peak_brightness_ctrl_enable(true);
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00053 */
+		mutex_lock(&display->display_lock);
+		rc = drm_gmm_ctrl_gamma_table(display->panel);
+		if (rc) {
+			DSI_ERR("[%s] failed to ctrl gamma table, rc=%d\n",
+			       display->panel->name, rc);
+		}
+		mutex_unlock(&display->display_lock);
+#endif /* CONFIG_SHARP_DISPLAY */
 		DSI_DEBUG("cont splash enabled, display enable not required\n");
 		dsi_display_panel_id_notification(display);
 
@@ -8286,6 +8452,9 @@ error:
 int dsi_display_post_enable(struct dsi_display *display)
 {
 	int rc = 0;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00040 */
+	struct dsi_display_mode *mode = NULL;
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	if (!display) {
 		DSI_ERR("Invalid params\n");
@@ -8301,10 +8470,20 @@ int dsi_display_post_enable(struct dsi_display *display)
 		if (display->config.panel_mode == DSI_OP_VIDEO_MODE)
 			dsi_panel_mode_switch_to_vid(display->panel);
 	} else {
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00040 */
+		mode = display->panel->cur_mode;
+		if ((mode) && (!(mode->dsi_mode_flags & DSI_MODE_FLAG_DMS))) {
+			rc = dsi_panel_post_enable(display->panel);
+			if (rc)
+				DSI_ERR("[%s] panel post-enable failed, rc=%d\n",
+					display->name, rc);
+		}
+#else
 		rc = dsi_panel_post_enable(display->panel);
 		if (rc)
 			DSI_ERR("[%s] panel post-enable failed, rc=%d\n",
 				display->name, rc);
+#endif /* CONFIG_SHARP_DISPLAY */
 	}
 
 	/* remove the clk vote for CMD mode panels */
@@ -8313,6 +8492,45 @@ int dsi_display_post_enable(struct dsi_display *display)
 			DSI_ALL_CLKS, DSI_CLK_OFF);
 
 	mutex_unlock(&display->display_lock);
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00015 */
+	if (!display->panel->panel_mode_switch_enabled &&
+			!(display->panel->cur_mode->dsi_mode_flags &
+			(DSI_MODE_FLAG_DMS | DSI_MODE_FLAG_POMS))) {
+		if (display->config.panel_mode == DSI_OP_CMD_MODE) {
+			DSI_DEBUG("%s: disponchk in cmd mode\n", __func__);
+			rc = drm_det_disponchk(display);
+			if (rc) {
+				DSI_ERR("%s: failed to drm_det_disponchk, rc=%d\n", __func__, rc);
+				rc = 0;
+			}
+		}
+		rc = drm_det_chk_panel_on();
+		if (rc) {
+			DSI_ERR("%s: failed to drm_det_chk_panel_on, rc=%d\n", __func__, rc);
+			rc = 0;
+		}
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00012 */ /* CUST_ID_00015 */ /* CUST_ID_00025 */
+	if (!(display->panel->cur_mode->dsi_mode_flags &
+			(DSI_MODE_FLAG_DMS | DSI_MODE_FLAG_POMS))) {
+		if (!display->panel->panel_mode_switch_enabled) {
+			drm_det_post_panel_on();
+		}
+		drm_sysfs_notifier(&display->ctrl[0].ctrl->pdev->dev, 1);
+#ifdef CONFIG_SHARP_SHTERM
+		{
+			int shterm_ret = shterm_k_set_info(SHTERM_INFO_LCDPOW, true);
+			DSI_DEBUG("%s[%d] LCDPOW on.", __func__, __LINE__);
+			if (shterm_ret != SHTERM_SUCCESS) {
+				DSI_ERR("%s[%d] shterm_k_set_info() error.",
+							__func__, __LINE__);
+			}
+		}
+#endif /* CONFIG_SHARP_SHTERM */
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	return rc;
 }
 
@@ -8325,6 +8543,22 @@ int dsi_display_pre_disable(struct dsi_display *display)
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00012 */
+	if (!display->poms_pending) {
+		drm_sysfs_notifier(&display->ctrl[0].ctrl->pdev->dev, 0);
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00015 */
+	if ((!display->panel->panel_mode_switch_enabled) &&
+			(!display->poms_pending)) {
+		rc = drm_det_pre_panel_off();
+		if (rc) {
+			DSI_ERR("%s: failed to drm_det_pre_panel_off, rc=%d\n",
+							__func__, rc);
+			rc = 0;
+		}
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
 	mutex_lock(&display->display_lock);
 
 	/* enable the clk vote for CMD mode panels */
@@ -8374,6 +8608,18 @@ error_disable_clks:
 
 exit:
 	mutex_unlock(&display->display_lock);
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00025 */
+#ifdef CONFIG_SHARP_SHTERM
+	if (!display->poms_pending) {
+		int shterm_ret = shterm_k_set_info(SHTERM_INFO_LCDPOW, false);
+		DSI_DEBUG("%s[%d] LCDPOW off.", __func__, __LINE__);
+		if (shterm_ret != SHTERM_SUCCESS) {
+			DSI_ERR("%s[%d] shterm_k_set_info() error.",
+							__func__, __LINE__);
+		}
+	}
+#endif /* CONFIG_SHARP_SHTERM */
+#endif /* CONFIG_SHARP_DISPLAY */
 	return rc;
 }
 
@@ -8617,6 +8863,42 @@ int dsi_display_unprepare(struct dsi_display *display)
 	SDE_EVT32(SDE_EVTLOG_FUNC_EXIT);
 	return rc;
 }
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+int dsi_display_set_mfr(struct dsi_display *display, int mfr)
+{
+	int rc = 0;
+
+	if (!display || !display->panel) {
+		DSI_ERR("Invalid params\n");
+		return -EINVAL;
+	}
+
+	rc = dsi_panel_set_mfr(display->panel, mfr);
+
+	return rc;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+int dsi_display_set_drive_mode(void *display, enum msm_drive_mode mode)
+{
+	struct dsi_display *dsi_display = (struct dsi_display *)display;
+	int rc = 0;
+
+	if (!dsi_display || !dsi_display->panel) {
+		DSI_ERR("invalid display/panel\n");
+		return -EINVAL;
+	}
+
+	rc = dsi_panel_set_drive_mode(dsi_display->panel, mode);
+
+	DSI_DEBUG("Set drive mode  %d %s", mode,
+			rc ? "failed" : "successful");
+
+	return rc;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
 
 void __init dsi_display_register(void)
 {

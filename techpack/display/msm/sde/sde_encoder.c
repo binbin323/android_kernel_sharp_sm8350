@@ -42,6 +42,13 @@
 #include "sde_hw_qdss.h"
 #include "sde_encoder_dce.h"
 #include "sde_vm.h"
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00040 */
+#include <drm/sharp_drm.h>
+#include "../dsi/dsi_drm.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+#include "../sharp/drm_oneshot.h"
+#endif /* CONFIG_SHARP_DISPLAY */
 
 #define SDE_DEBUG_ENC(e, fmt, ...) SDE_DEBUG("enc%d " fmt,\
 		(e) ? (e)->base.base.id : -1, ##__VA_ARGS__)
@@ -1677,6 +1684,11 @@ static void _sde_encoder_rc_restart_delayed(struct sde_encoder_virt *sde_enc,
 	priv = drm_enc->dev->dev_private;
 	disp_thread = &priv->disp_thread[sde_enc->crtc->index];
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+	if(sde_encoder_is_dsi_display(drm_enc)) {
+		drm_oneshot_cancel_delayed_work();
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
 	kthread_mod_delayed_work(
 			&disp_thread->worker,
 			&sde_enc->delayed_off_work,
@@ -1693,6 +1705,11 @@ static void _sde_encoder_rc_cancel_delayed(struct sde_encoder_virt *sde_enc,
 	if (kthread_cancel_delayed_work_sync(&sde_enc->delayed_off_work))
 		SDE_DEBUG_ENC(sde_enc, "sw_event:%d, work cancelled\n",
 				sw_event);
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+	if(sde_encoder_is_dsi_display(&sde_enc->base)) {
+		drm_oneshot_cancel_delayed_work();
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
 }
 
 static void _sde_encoder_rc_kickoff_delayed(struct sde_encoder_virt *sde_enc,
@@ -2022,11 +2039,21 @@ static int _sde_encoder_rc_early_wakeup(struct drm_encoder *drm_enc,
 			goto end;
 		}
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+		if (!sde_crtc_frame_pending(sde_enc->crtc)) {
+			if(sde_encoder_is_dsi_display(drm_enc)) {
+				drm_oneshot_cancel_delayed_work();
+			}
+#else
 		if (!sde_crtc_frame_pending(sde_enc->crtc))
+#endif /* CONFIG_SHARP_DISPLAY */
 			kthread_mod_delayed_work(&disp_thread->worker,
 					&sde_enc->delayed_off_work,
 					msecs_to_jiffies(
 					IDLE_POWERCOLLAPSE_DURATION));
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+		}
+#endif /* CONFIG_SHARP_DISPLAY */
 	} else if (sde_enc->rc_state == SDE_ENC_RC_STATE_IDLE) {
 		/* enable all the clks and resources */
 		ret = _sde_encoder_resource_control_helper(drm_enc,
@@ -2050,6 +2077,11 @@ static int _sde_encoder_rc_early_wakeup(struct drm_encoder *drm_enc,
 		 * command mode idle timeout sufficiently to prevent
 		 * such case.
 		 */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+		if(sde_encoder_is_dsi_display(drm_enc)) {
+			drm_oneshot_cancel_delayed_work();
+		}
+#endif /* CONFIG_SHARP_DISPLAY */
 		kthread_mod_delayed_work(&disp_thread->worker,
 				&sde_enc->delayed_off_work,
 				msecs_to_jiffies(
@@ -2730,6 +2762,11 @@ static void sde_encoder_off_work(struct kthread_work *work)
 
 	SDE_ATRACE_BEGIN("sde_encoder_off_work");
 	sde_encoder_idle_request(drm_enc);
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+	if(sde_encoder_is_dsi_display(drm_enc)) {
+		drm_oneshot_request_delayed_work();
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
 	SDE_ATRACE_END("sde_encoder_off_work");
 }
 
@@ -3102,6 +3139,13 @@ void sde_encoder_perf_uidle_status(struct sde_kms *sde_kms,
 	}
 }
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00040 */
+static int vsync_reduce = 1;
+#ifdef CONFIG_DEBUG_FS
+module_param(vsync_reduce, int, 0600);
+#endif /* CONFIG_DEBUG_FS */
+#endif /* CONFIG_SHARP_DISPLAY */
+
 static void sde_encoder_vblank_callback(struct drm_encoder *drm_enc,
 		struct sde_encoder_phys *phy_enc)
 {
@@ -3110,6 +3154,68 @@ static void sde_encoder_vblank_callback(struct drm_encoder *drm_enc,
 
 	if (!drm_enc || !phy_enc)
 		return;
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00040 */
+	if(!vsync_reduce) goto exit;
+
+	if(sde_encoder_is_dsi_display(drm_enc)) {
+		struct msm_drm_private *priv = NULL;
+		int fps_low_base = DRM_BASE_FPS_DEFAULT;
+		int refresh_rate = DRM_BASE_MAX_FPS;
+		struct sde_connector *c_conn = NULL;
+		struct dsi_display *display = NULL;
+
+		if (drm_enc->dev)
+			priv = drm_enc->dev->dev_private;
+		if (phy_enc->connector)
+			c_conn = to_sde_connector(phy_enc->connector);
+		if (c_conn)
+			display = c_conn->display;
+
+		if (!display || !display->panel ||!display->panel->cur_mode)
+			goto exit;
+
+		refresh_rate = display->panel->cur_mode->timing.refresh_rate;
+		refresh_rate = (refresh_rate > 0) ?
+						refresh_rate : DRM_BASE_MAX_FPS;
+
+		if (display->panel->cur_mode->timing.h_skew) {
+			fps_low_base = display->panel->cur_mode->timing.h_skew;
+		} else {
+			fps_low_base = refresh_rate;
+		}
+		fps_low_base = (fps_low_base > 0) ?
+						fps_low_base : DRM_BASE_MAX_FPS;
+
+		if (priv) {
+			switch(priv->restrict_fps) {
+			case DRM_BASE_FPS_60:
+				fps_low_base = DRM_BASE_FPS_60;
+				break;
+			case DRM_BASE_FPS_30:
+				fps_low_base = DRM_BASE_FPS_30;
+				break;
+			default:
+				break;
+			}
+		}
+
+		phy_enc->fpslow_count++;
+
+		pr_debug("%s: refresh_rate = %d, fps_base = %d, fps_count = %d\n",
+				__func__, refresh_rate, fps_low_base, phy_enc->fpslow_count);
+
+		if ((refresh_rate / fps_low_base) > phy_enc->fpslow_count) {
+			pr_debug("%s: Due to control frame rate,"
+					"sync request is denied.\n", __func__);
+			return;
+		}
+
+		pr_debug("%s: sync request is accepted.\n", __func__);
+		phy_enc->fpslow_count = 0;
+	}
+exit :
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	SDE_ATRACE_BEGIN("encoder_vblank_callback");
 	sde_enc = to_sde_encoder_virt(drm_enc);

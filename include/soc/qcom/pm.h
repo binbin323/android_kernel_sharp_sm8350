@@ -28,4 +28,8 @@ static inline s32 msm_cpuidle_get_deep_idle_latency(void) { return 0; }
 
 #endif
 
+#ifdef CONFIG_SHARP_PNP_SLEEP_SLEEPLOG
+int64_t sh_get_pm_stats_idle(void);
+#endif /* CONFIG_SHARP_PNP_SLEEP_SLEEPLOG */
+
 #endif  /* __ARCH_ARM_MACH_MSM_PM_H */

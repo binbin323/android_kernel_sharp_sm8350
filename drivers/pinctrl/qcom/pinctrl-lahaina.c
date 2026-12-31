@@ -1938,7 +1938,13 @@ static const struct msm_pingroup lahaina_groups[] = {
 };
 
 static const int lahaina_reserved_gpios[] = {
+/* SH_BSP_CUST Mod Start */
+#if 0
 	52, 53, 54, 55, 56, 57, 58, 59, -1
+#else
+	52, 53, 54, 55, -1
+#endif
+/* SH_BSP_CUST Mod End */
 };
 
 static struct pinctrl_qup lahaina_qup_regs[] = {
@@ -1982,7 +1988,206 @@ static struct msm_pinctrl_soc_data lahaina_pinctrl = {
 /* By default, all the gpios that are mpm wake capable are enabled.
  * The following list disables the gpios explicitly
  */
+
+/* SH_BSP_CUST Add Start */
+#if 0
 static const unsigned int config_mpm_wake_disable_gpios[] = { 151, 202 };
+#else
+static const unsigned int config_mpm_wake_disable_gpios[] = {
+	0
+	,  1
+	,  2 /* */
+	,  3
+	,  4
+	,  5
+	,  6
+	,  7 /* */
+	,  8
+	,  9
+	, 10
+	, 11 /* */
+	, 12
+	, 13
+	, 15 /* */
+	, 16
+	, 17
+	, 18
+	, 19
+	, 20
+	, 21
+	, 22
+	, 24
+	, 25
+	, 27 /* */
+	, 28
+	, 29
+	, 30
+	, 31 /* */
+	, 33
+	, 34 /* */
+	, 35 /* */
+	, 37
+	, 39 /* */
+#if 0 /* QUP_9 */
+	, 40
+	, 41
+	, 42
+	, 43
+#endif /* QUP_9 */
+	, 44 /* */
+	, 45
+	, 46 /* */
+	, 47 /* */
+	, 48
+	, 49
+	, 51 /* */
+#if 0 /* QUP_12 reserved_gpios */
+	, 52
+	, 53
+	, 54
+	, 55 /* ! */
+#endif /* QUP_12 reserved_gpios */
+	, 56 /* ! */
+	, 57
+	, 58
+	, 59 /* ! */
+	, 60 /* ! */
+	, 61
+	, 62
+	, 64
+	, 65
+	, 66
+	, 67 /* */
+	, 68
+	, 69
+	, 70
+	, 72
+	, 73
+	, 74
+	, 75
+	, 76
+	, 77
+	, 78
+	, 79
+	, 80 /* */
+	, 81
+	, 82 /* ! */
+	, 83 /* */
+	, 84 /* */
+	, 85 /* */
+	, 88 /* ! */
+	, 89 /* */
+	, 91 /* */
+	, 93
+	, 94
+	, 97
+	, 98 /* */
+	, 99
+	,100
+	,101
+	,102
+	,103
+	,104
+	,105
+	,106
+	,107
+	,108
+	,109
+	,110
+	,111
+	,112
+	,113
+	,114
+	,115 /* */
+	,116
+	,117 /* */
+	,119 /* */
+	,120
+	,121
+	,122
+	,123
+	,124
+	,125
+	,126
+	,127
+	,128
+	,129
+	,130
+	,131
+	,133
+	,134
+	,135
+	,136 /* ! */
+	,137
+	,138
+	,139
+	,141
+	,142
+	,143
+	,144
+	,145
+	,146
+	,147
+	,148
+	,149
+	,150
+	,151 /* Q */
+	,152
+	,154
+	,155 /* */
+	,156 /* */
+	,157 /* */
+	,158
+	,160
+	,161
+	,162 /* */
+	,163
+	,164
+	,165 /* */
+	,166
+	,167
+	,168
+	,169
+	,170
+	,171
+	,172
+	,173
+	,174 /* */
+	,175 /* */
+	,176
+	,177 /* */
+	,178
+	,179 /* */
+	,180 /* */
+	,181
+	,182
+	,183 /* */
+	,184
+	,185 /* */
+	,186
+	,187
+	,188
+	,189
+	,190 /* ! */
+	,191
+	,192
+	,193
+	,194
+	,195
+	,196
+	,197
+	,198 /* */
+	,199
+	,200 /* ! */
+	,201
+	,202 /* Q */
+#if 0 /* SDC2 */
+	,205 /* ! */
+	,260 /* ! */
+#endif /* SDC2 */
+};
+#endif
+/* SH_BSP_CUST Add End */
 
 static void lahaina_pinctrl_config_mpm_wake_disable_gpios(void)
 {
@@ -2022,6 +2227,10 @@ static int lahaina_pinctrl_probe(struct platform_device *pdev)
 {
 	int length, ret;
 
+/* SH_BSP_CUST Add Start */
+	unsigned int flg;
+/* SH_BSP_CUST Add Start */
+
 	if (of_find_property(pdev->dev.of_node, "no-wake-gpios", &length)) {
 		ret = lahaina_pinctrl_no_wake_probe(pdev);
 		if (ret)
@@ -2033,6 +2242,13 @@ static int lahaina_pinctrl_probe(struct platform_device *pdev)
 		return ret;
 
 	lahaina_pinctrl_config_mpm_wake_disable_gpios();
+
+/* SH_BSP_CUST Add Start */
+	flg = of_property_read_bool( pdev->dev.of_node, "wake_disable_gpio50" );
+	if (flg) {
+		msm_gpio_mpm_wake_set(50, false);
+	}
+/* SH_BSP_CUST Add Start */
 
 	return 0;
 }

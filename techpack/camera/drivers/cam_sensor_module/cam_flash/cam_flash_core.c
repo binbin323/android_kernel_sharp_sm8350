@@ -11,6 +11,11 @@
 #include "cam_common_util.h"
 #include "cam_packet_util.h"
 #include <linux/math64.h>
+/* SHLOCAL_CAMERA_DRIVERS-> */
+#ifdef CONFIG_SHARP_SHTERM
+#include <misc/shterm_k.h>
+#endif /* CONFIG_SHARP_SHTERM */
+/* SHLOCAL_CAMERA_DRIVERS<- */
 
 static uint default_on_timer = 2;
 module_param(default_on_timer, uint, 0644);
@@ -453,7 +458,10 @@ static int cam_flash_ops(struct cam_flash_ctrl *flash_ctrl,
 			flash_ctrl->switch_trigger,
 			(enum led_brightness)LED_SWITCH_ON);
 	}
-
+/* SHLOCAL_CAMERA_DRIVERS-> */
+#ifdef CONFIG_SHARP_SHTERM
+	shterm_k_set_info( SHTERM_INFO_MOBILE_LIGHT, 1 );
+#endif /* CONFIG_SHARP_SHTERM */
 	return 0;
 }
 
@@ -469,6 +477,10 @@ int cam_flash_off(struct cam_flash_ctrl *flash_ctrl)
 	if (flash_ctrl->switch_trigger)
 		cam_res_mgr_led_trigger_event(flash_ctrl->switch_trigger,
 			(enum led_brightness)LED_SWITCH_OFF);
+#ifdef CONFIG_SHARP_SHTERM
+	shterm_k_set_info( SHTERM_INFO_MOBILE_LIGHT, 0 );
+#endif /* CONFIG_SHARP_SHTERM */
+/* SHLOCAL_CAMERA_DRIVERS<- */
 
 	if ((flash_ctrl->i2c_data.streamoff_settings.is_settings_valid) &&
 		(flash_ctrl->i2c_data.streamoff_settings.request_id == 0)) {

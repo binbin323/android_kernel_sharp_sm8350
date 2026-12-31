@@ -30,6 +30,9 @@
 #include "dp_debug.h"
 #include "dp_pll.h"
 #include "sde_dbg.h"
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00056 */
+#include "../sharp/drm_cmn.h"
+#endif /* CONFIG_SHARP_DISPLAY */
 
 #define DP_MST_DEBUG(fmt, ...) DP_DEBUG(fmt, ##__VA_ARGS__)
 
@@ -200,6 +203,10 @@ struct dp_display_private {
 	bool process_hpd_connect;
 
 	struct notifier_block usb_nb;
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00056 */
+	struct wake_lock wakelock;
+#endif /* CONFIG_SHARP_DISPLAY */
 };
 
 static const struct of_device_id dp_dt_match[] = {
@@ -1274,6 +1281,10 @@ end:
 
 	if (!rc && !dp_display_state_is(DP_STATE_ABORTED))
 		dp_display_send_hpd_notification(dp);
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00056 */
+	pr_debug("%s: set_wake_lock", __func__);
+	drm_cmn_set_wakelock(&dp->wakelock, true);
+#endif /* CONFIG_SHARP_DISPLAY */
 
 skip_notify:
 	SDE_EVT32_EXTERNAL(SDE_EVTLOG_FUNC_EXIT, dp->state,
@@ -1332,6 +1343,11 @@ static int dp_display_process_hpd_low(struct dp_display_private *dp)
 	mutex_unlock(&dp->session_lock);
 
 	dp->panel->video_test = false;
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00056 */
+	pr_debug("%s: release_wake_lock", __func__);
+	drm_cmn_set_wakelock(&dp->wakelock, false);
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	return rc;
 }
@@ -1847,6 +1863,9 @@ static void dp_display_register_usb_notifier(struct dp_display_private *dp)
 
 static void dp_display_deinit_sub_modules(struct dp_display_private *dp)
 {
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00056 */
+	drm_cmn_wake_lock_destroy(&dp->wakelock);
+#endif /* CONFIG_SHARP_DISPLAY */
 	dp_debug_put(dp->debug);
 	dp_hpd_put(dp->hpd);
 	if (dp->panel)
@@ -1995,6 +2014,10 @@ static int dp_init_sub_modules(struct dp_display_private *dp)
 		dp->panel->audio = NULL;
 		goto error_audio;
 	}
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00056 */
+	drm_cmn_wake_lock_init(&dp->wakelock, dev, "dp_wakelock");
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	memset(&dp->mst, 0, sizeof(dp->mst));
 	dp->active_stream_cnt = 0;

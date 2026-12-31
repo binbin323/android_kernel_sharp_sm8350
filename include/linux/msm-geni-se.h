@@ -382,6 +382,10 @@ if (print) { \
 } \
 } while (0)
 
+/* SH_BSP_CUST Mod Start */
+#if !(defined CONFIG_SHARP_SERIAL_EXPAND_DEBUG_FUNCTION \
+			|| defined CONFIG_SHARP_SPI_EXPAND_DEBUG_FUNCTION \
+			|| defined CONFIG_SHARP_I2C_EXPAND_DEBUG_FUNCTION)
 #define GENI_SE_DBG(log_ctx, print, dev, x...) do { \
 if (log_ctx) \
 	ipc_log_string(log_ctx, x); \
@@ -392,6 +396,17 @@ if (print) { \
 		pr_debug(x); \
 } \
 } while (0)
+#else
+#define GENI_SE_DBG(log_ctx, print, dev, x...) do { \
+if (log_ctx) \
+	ipc_log_string(log_ctx, x); \
+if (dev) \
+	dev_dbg((dev), x); \
+else \
+	pr_debug(x); \
+} while (0)
+#endif
+/* SH_BSP_CUST Mod End */
 
 /* In KHz */
 #define DEFAULT_SE_CLK  19200

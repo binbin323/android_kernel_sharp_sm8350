@@ -8,6 +8,9 @@
 #include "cam_sensor_soc.h"
 #include "cam_sensor_core.h"
 #include "camera_main.h"
+/* SHLOCAL_CAMERA_DRIVERS-> */
+extern int32_t back_mult_camera_caldata_register(void);
+/* SHLOCAL_CAMERA_DRIVERS<- */
 
 static int cam_sensor_subdev_close_internal(struct v4l2_subdev *sd,
 	struct v4l2_subdev_fh *fh)
@@ -465,6 +468,13 @@ int cam_sensor_driver_init(void)
 	rc = i2c_add_driver(&cam_sensor_driver_i2c);
 	if (rc)
 		CAM_ERR(CAM_SENSOR, "i2c_add_driver failed rc = %d", rc);
+
+/* SHLOCAL_CAMERA_DRIVERS-> */
+	rc = back_mult_camera_caldata_register();
+	if (rc < 0) {
+		CAM_ERR(CAM_SENSOR, "Fail in back_mult_camera_caldata_register");
+	}
+/* SHLOCAL_CAMERA_DRIVERS<- */
 
 	return rc;
 }

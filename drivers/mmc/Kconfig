@@ -13,6 +13,21 @@ menuconfig MMC
 	  If you want MMC/SD/SDIO support, you should say Y here and
 	  also to your specific host controller driver.
 
+config SHARP_MMC
+	bool "SHARP MMC driver customized"
+	depends on MMC
+	default n
+
+config SHARP_MMC_SD
+	bool "SHARP SD driver customized"
+	depends on SHARP_MMC
+	default n
+
+config SHARP_MMC_SD_BATTLOG
+	bool "SHARP SD driver customized for logging"
+	depends on SHARP_MMC_SD
+	default n
+
 if MMC
 
 source "drivers/mmc/core/Kconfig"

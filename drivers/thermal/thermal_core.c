@@ -29,6 +29,9 @@
 
 #include "thermal_core.h"
 #include "thermal_hwmon.h"
+#ifdef CONFIG_BATTERY_SHARP
+#include "../base/base.h"
+#endif /* CONFIG_BATTERY_SHARP */
 
 MODULE_AUTHOR("Zhang Rui");
 MODULE_DESCRIPTION("Generic thermal management sysfs support");
@@ -1395,6 +1398,27 @@ exit:
  * in case of error, an ERR_PTR. Caller must check return value with
  * IS_ERR*() helpers.
  */
+#ifdef CONFIG_BATTERY_SHARP
+struct sysfs_link_device {
+	char name[THERMAL_NAME_LENGTH]; //thermal_sensors label in device-tree node
+	char type[THERMAL_NAME_LENGTH]; //linked sysfs type
+};
+static struct sysfs_link_device link_device_table[] = {
+	/* name,	type*/
+	{"lcd-therm-usr",		"lcd_therm"},
+	{"xo-therm-usr",		"xo_therm"},
+	{"pa-therm1-usr",		"pa_therm1"},
+	{"pm8350b_tz",			"pmic_therm"},
+	{"battery",				"battery"},
+	{"pa-therm2-usr",		"pa_therm2"},
+	{"skin-msm-therm-usr",	"sm8350_therm"},
+	{"conn-therm-usr",		"usb_therm"},
+	{"skin-therm-usr",		"skin_therm"},
+	{"smb-therm-usr",		"smb_therm"},
+	{"pm-therm-usr",		"pm_therm"},
+	{"camera-therm-usr",	"cam_therm"}
+};
+#endif /* CONFIG_BATTERY_SHARP */
 struct thermal_zone_device *
 thermal_zone_device_register(const char *type, int trips, int mask,
 			     void *devdata, struct thermal_zone_device_ops *ops,
@@ -1408,6 +1432,9 @@ thermal_zone_device_register(const char *type, int trips, int mask,
 	int result;
 	int count;
 	struct thermal_governor *governor;
+#ifdef CONFIG_BATTERY_SHARP
+	int index = 0;
+#endif /* CONFIG_BATTERY_SHARP */
 
 	if (!type || strlen(type) == 0) {
 		pr_err("Error: No thermal zone type defined\n");
@@ -1508,6 +1535,17 @@ thermal_zone_device_register(const char *type, int trips, int mask,
 
 	/* Bind cooling devices for this zone */
 	bind_tz(tz);
+
+#ifdef CONFIG_BATTERY_SHARP
+	for (index = 0; index < sizeof(link_device_table)/sizeof(struct sysfs_link_device); index++) {
+		if (!strcmp(tz->type, link_device_table[index].name)) {
+			if (sysfs_create_link(&(tz->device.class)->p->subsys.kobj, &tz->device.kobj, link_device_table[index].type)) {
+				pr_debug("fail to create link sys file:%s\n", link_device_table[index].type);
+			}
+			break;
+		}
+	}
+#endif /* CONFIG_BATTERY_SHARP */
 
 #ifdef CONFIG_QTI_THERMAL
 	INIT_DEFERRABLE_WORK(&(tz->poll_queue), thermal_zone_device_check);

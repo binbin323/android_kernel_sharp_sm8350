@@ -288,6 +288,22 @@ enum dsi_cmd_set_type {
 	DSI_CMD_SET_POST_TIMING_SWITCH,
 	DSI_CMD_SET_QSYNC_ON,
 	DSI_CMD_SET_QSYNC_OFF,
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+	DSI_CMD_SET_MFR_60HZ,
+	DSI_CMD_SET_MFR_30HZ,
+	DSI_CMD_SET_MFR_1HZ,
+#endif /*  CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+	DSI_CMD_SET_DRIVE_MODE_NORMAL,
+	DSI_CMD_SET_DRIVE_MODE_GAME,
+	DSI_CMD_SET_DRIVE_MODE_SUPER_BRIGHT,
+	DSI_CMD_SET_DRIVE_MODE_GRADATION_12BIT,
+	DSI_CMD_SET_DRIVE_MODE_HIGH_BRIGHTNESS,
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00037 */
+	DSI_CMD_SET_ON_EVT,
+	DSI_CMD_SET_ON_DVT,
+#endif /*  CONFIG_SHARP_DISPLAY */
 	DSI_CMD_SET_MAX
 };
 
@@ -430,6 +446,9 @@ struct dsi_mode_info {
 	struct msm_display_vdc_info *vdc;
 	struct msm_ratio pclk_scale;
 	struct msm_roi_caps roi_caps;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00024 */
+	bool mipiclkhalf;
+#endif /* CONFIG_SHARP_DISPLAY */
 };
 
 /**
@@ -629,6 +648,9 @@ struct dsi_display_mode_priv_info {
 	struct msm_roi_caps roi_caps;
 	bool widebus_support;
 	u32 allowed_mode_switch;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00024 */
+	bool mipiclkhalf;
+#endif /* CONFIG_SHARP_DISPLAY */
 };
 
 /**

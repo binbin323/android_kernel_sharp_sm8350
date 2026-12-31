@@ -50,6 +50,32 @@
 #include "msm_mmu.h"
 #include "sde_wb.h"
 #include "sde_dbg.h"
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00014 */
+#include "sharp/drm_diag.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+#include <drm/sharp_drm.h>
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00041 */
+#include "sharp/drm_cmn.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00042 */
+#include "sharp/drm_voltage_control.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00044 */
+#ifdef CONFIG_DEBUG_FS
+#include "sharp/drm_fps_debugfs.h"
+#endif /* CONFIG_DEBUG_FS */
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
+#include "../sharp/drm_bias.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+#include "sharp/drm_oneshot.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00049 */
+#include "sharp/drm_peak_brightness_ctrl.h"
+#endif /* CONFIG_SHARP_DISPLAY */
 
 /*
  * MSM driver version:
@@ -65,6 +91,15 @@
 #define MSM_VERSION_MAJOR	1
 #define MSM_VERSION_MINOR	4
 #define MSM_VERSION_PATCHLEVEL	0
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00003 */
+int msm_drm_check_upper_unit(struct msm_drm_private *priv);
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00014 */
+static void msm_mdp_mipi_mipichk_param_log(struct mdp_mipi_check_param *mipi_check_param);
+static int msm_ioctl_mipi_dsi_mipichk(struct drm_device *dev, void *data,
+		struct drm_file *file);
+#endif /* CONFIG_SHARP_DISPLAY */
 
 #define LASTCLOSE_TIMEOUT_MS	500
 
@@ -781,6 +816,10 @@ static int msm_drm_device_init(struct platform_device *pdev,
 	ddev->dev_private = priv;
 	priv->dev = ddev;
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00003 */
+	msm_drm_check_upper_unit(priv);
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	ret = sde_power_resource_init(pdev, &priv->phandle);
 	if (ret) {
 		pr_err("sde power resource init failed\n");
@@ -935,6 +974,27 @@ static int msm_drm_component_init(struct device *dev)
 			goto fail;
 		}
 	}
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
+	drm_bias_init(priv);
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00044 */
+#ifdef CONFIG_DEBUG_FS
+	drm_fps_create_debugfs(priv);
+#endif /* CONFIG_DEBUG_FS */
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00042 */
+	drm_voltage_control_init(dev, priv);
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+	drm_oneshot_init(dev, priv);
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00049 */
+	drm_peak_brightness_ctrl_init(dev, priv);
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+	dsi_panel_drive_mode_init(priv);
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	drm_kms_helper_poll_init(ddev);
 
@@ -1454,9 +1514,18 @@ void msm_mode_object_event_notify(struct drm_mode_object *obj,
 
 	spin_lock_irqsave(&dev->event_lock, flags);
 	list_for_each_entry(node, &priv->client_event_list, base.link) {
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00015 */
+		if ((node->event.base.type != event->type ||
+			obj->id != node->event.info.object_id) &&
+			event->type != DRM_EVENT_PANEL_DEAD &&
+			event->type != DRM_EVENT_PANEL_OFF) {
+			continue;
+		}
+#else
 		if (node->event.base.type != event->type ||
 			obj->id != node->event.info.object_id)
 			continue;
+#endif /* CONFIG_SHARP_DISPLAY */
 		len = event->length + sizeof(struct msm_drm_event);
 		if (node->base.file_priv->event_space < len) {
 			DRM_ERROR("Insufficient space %d for event %x len %d\n",
@@ -1469,7 +1538,15 @@ void msm_mode_object_event_notify(struct drm_mode_object *obj,
 			continue;
 		notify->base.file_priv = node->base.file_priv;
 		notify->base.event = &notify->event.base;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00015 */
+		if (event->type == DRM_EVENT_PANEL_OFF) {
+			notify->event.base.type = event->type;
+		} else {
+			notify->event.base.type = node->event.base.type;
+		}
+#else
 		notify->event.base.type = node->event.base.type;
+#endif /* CONFIG_SHARP_DISPLAY */
 		notify->event.base.length = event->length +
 					sizeof(struct drm_msm_event_resp);
 		memcpy(&notify->event.info, &node->event.info,
@@ -1713,6 +1790,36 @@ int msm_ioctl_display_hint_ops(struct drm_device *dev, void *data,
 	return 0;
 }
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+static int msm_ioctl_set_mfr(struct drm_device *dev, void *data,
+		struct drm_file *file_priv)
+{
+	struct msm_drm_private *priv;
+	struct msm_kms *kms;
+	int mfr;
+
+	if (!dev || !data || !file_priv) {
+		return -EINVAL;
+	}
+
+	priv = dev->dev_private;
+	kms = priv->kms;
+	if (!priv || !kms) {
+		return -EINVAL;
+	}
+
+	mfr = *((int *)data);
+
+	if (kms && kms->funcs && kms->funcs->set_mfr) {
+		kms->funcs->set_mfr(kms, mfr);
+	}
+
+	pr_debug("%s: set mfr=%d\n", __func__, mfr);
+
+	return 0;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 static const struct drm_ioctl_desc msm_ioctls[] = {
 	DRM_IOCTL_DEF_DRV(MSM_GEM_NEW,      msm_ioctl_gem_new,      DRM_AUTH|DRM_RENDER_ALLOW),
 	DRM_IOCTL_DEF_DRV(MSM_GEM_CPU_PREP, msm_ioctl_gem_cpu_prep, DRM_AUTH|DRM_RENDER_ALLOW),
@@ -1728,6 +1835,14 @@ static const struct drm_ioctl_desc msm_ioctls[] = {
 			DRM_RENDER_ALLOW),
 	DRM_IOCTL_DEF_DRV(MSM_DISPLAY_HINT, msm_ioctl_display_hint_ops,
 			DRM_UNLOCKED),
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00014 */
+	DRM_IOCTL_DEF_DRV(MIPI_DSI_CHECK, msm_ioctl_mipi_dsi_mipichk,
+			  DRM_UNLOCKED),
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+	DRM_IOCTL_DEF_DRV(SET_MFR, msm_ioctl_set_mfr,
+			DRM_UNLOCKED),
+#endif /* CONFIG_SHARP_DISPLAY */
 };
 
 static const struct vm_operations_struct vm_ops = {
@@ -2204,6 +2319,24 @@ static void msm_pdev_shutdown(struct platform_device *pdev)
 	priv->shutdown_in_progress = true;
 }
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00003 */ /* CUST_ID_00041 */
+int msm_drm_check_upper_unit(struct msm_drm_private *priv)
+{
+	unsigned char val = 0;
+
+	priv->upper_unit_is_connected = DRM_UPPER_UNIT_IS_CONNECTED;
+
+	val = drm_cmn_get_upperunit();
+	if (!val) {
+		DRM_WARN("Upper Unit not connected. upper_unit=%d\n", val);
+		priv->upper_unit_is_connected = DRM_UPPER_UNIT_IS_NOT_CONNECTED;
+		return -EIO;
+	}
+	DRM_DEBUG("check_upper_unit connected=%d\n", priv->upper_unit_is_connected);
+	return 0;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 static const struct of_device_id dt_match[] = {
 	{ .compatible = "qcom,mdp4", .data = (void *)KMS_MDP4 },
 	{ .compatible = "qcom,mdss", .data = (void *)KMS_MDP5 },
@@ -2259,6 +2392,71 @@ static void __exit msm_drm_unregister(void)
 	dsi_display_unregister();
 	sde_rsc_unregister();
 }
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00014 */
+static struct dsi_display *msm_drv_device_to_dsi_panel(void)
+{
+	int count = 0;
+	struct dsi_display *display = NULL;
+	struct dsi_display *display_array[MAX_DSI_ACTIVE_DISPLAY];
+
+	count = dsi_display_get_active_displays((void**)display_array, MAX_DSI_ACTIVE_DISPLAY);
+	if (count) {
+		display = display_array[DSI_PRIMARY];
+	} else {
+		pr_err("%s: dsi_display_get_active_displays is 0.\n", __func__);
+		return NULL;
+	}
+	return display;
+}
+
+static void msm_mdp_mipi_mipichk_param_log(struct mdp_mipi_check_param *mipi_check_param)
+{
+	pr_debug("[%s]param->frame_cnt     = %d\n",
+			__func__, mipi_check_param->frame_cnt);
+	pr_debug("[%s]param->amp           = %d\n",
+			__func__, mipi_check_param->amp);
+	pr_debug("[%s]param->sensitiv      = %d\n",
+			__func__, mipi_check_param->sensitiv);
+	pr_debug("[%s]param->result_master = %d\n",
+			__func__, mipi_check_param->result_master);
+	pr_debug("[%s]param->result_slave  = %d\n",
+			__func__, mipi_check_param->result_slave);
+}
+
+static int msm_ioctl_mipi_dsi_mipichk(struct drm_device *dev, void *data,
+		struct drm_file *file)
+{
+	int ret = 0;
+	struct dsi_display *display = NULL;
+	struct msm_drm_private *priv = dev->dev_private;
+	struct mdp_mipi_check_param *mipi_check_param;
+	struct drm_mipichk_param drm_mipi_check_param;
+
+	if (!dev || !data)
+		return -EINVAL;
+
+	display = msm_drv_device_to_dsi_panel();
+	if (!display)
+		return -EINVAL;
+
+	if (priv->upper_unit_is_connected == DRM_UPPER_UNIT_IS_NOT_CONNECTED) {
+		pr_debug("%s: upper unit is not connected\n", __func__);
+		return -ENODEV;
+	}
+
+	mipi_check_param = data;
+	drm_mipi_check_param.mipi_check_param = data;
+	drm_mipi_check_param.dev = dev;
+	drm_mipi_check_param.file = file;
+
+	ret = drm_diag_mipi_check(display, &drm_mipi_check_param);
+
+	msm_mdp_mipi_mipichk_param_log(mipi_check_param);
+
+	return ret;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
 
 module_init(msm_drm_register);
 module_exit(msm_drm_unregister);

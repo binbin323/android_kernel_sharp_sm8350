@@ -1137,6 +1137,10 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 
 			snd_soc_component_update_bits(component, dec_cfg_reg,
 					0x01, 0x01);
+/* SH_AUDIO_DRIVER -> */ /*R#345433*/
+			snd_soc_component_update_bits(component,BOLERO_CDC_TX0_TX_PATH_SEC7,
+					0x4F, 0x4F);
+/* SH_AUDIO_DRIVER <- */ /*R#345433*/
 			tx_priv->bcs_clk_en = true;
 			if (tx_priv->hs_slow_insert_complete)
 				snd_soc_component_update_bits(component,

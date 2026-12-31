@@ -115,3 +115,7 @@ obj-$(CONFIG_TOUCHSCREEN_FTS)	+= focaltech_touch/
 obj-$(CONFIG_TOUCHSCREEN_SYNAPTICS_TCM)	+= synaptics_tcm/
 obj-$(CONFIG_TOUCHSCREEN_SYNAPTICS_DSX) += synaptics_dsx/
 obj-$(CONFIG_TOUCHSCREEN_NT36XXX)	+= nt36xxx/
+obj-$(CONFIG_TOUCHSCREEN_PARADE)		+= pt/
+ifeq ($(CONFIG_TOUCHSCREEN_TOUCHEVENT_NOTIFIER),y)
+    obj-m += touchevent_notifier.o
+endif

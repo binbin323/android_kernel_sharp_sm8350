@@ -131,7 +131,11 @@ static bool sde_fence_signaled(struct dma_fence *fence)
 	struct sde_fence *f = to_sde_fence(fence);
 	bool status;
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00032 */
+	status = (((int)fence->seqno - (int)f->ctx->done_count) <= 0);
+#else /* CONFIG_SHARP_DISPLAY */
 	status = ((int)(fence->seqno - f->ctx->done_count) <= 0);
+#endif /* CONFIG_SHARP_DISPLAY */
 	SDE_DEBUG("status:%d fence seq:%llu and timeline:%d\n",
 			status, fence->seqno, f->ctx->done_count);
 	return status;

@@ -160,7 +160,7 @@ enum { ecryptfs_opt_sig, ecryptfs_opt_ecryptfs_sig,
        ecryptfs_opt_encrypted_view, ecryptfs_opt_fnek_sig,
        ecryptfs_opt_fn_cipher, ecryptfs_opt_fn_cipher_key_bytes,
        ecryptfs_opt_unlink_sigs, ecryptfs_opt_mount_auth_tok_only,
-       ecryptfs_opt_check_dev_ruid,
+       ecryptfs_opt_check_dev_ruid, ecryptfs_opt_info_file_lock,
        ecryptfs_opt_err };
 
 static const match_table_t tokens = {
@@ -178,6 +178,7 @@ static const match_table_t tokens = {
 	{ecryptfs_opt_unlink_sigs, "ecryptfs_unlink_sigs"},
 	{ecryptfs_opt_mount_auth_tok_only, "ecryptfs_mount_auth_tok_only"},
 	{ecryptfs_opt_check_dev_ruid, "ecryptfs_check_dev_ruid"},
+	{ecryptfs_opt_info_file_lock, "ecryptfs_info_file_lock"},
 	{ecryptfs_opt_err, NULL}
 };
 
@@ -374,6 +375,10 @@ static int ecryptfs_parse_options(struct ecryptfs_sb_info *sbi, char *options,
 			break;
 		case ecryptfs_opt_check_dev_ruid:
 			*check_ruid = 1;
+			break;
+		case ecryptfs_opt_info_file_lock:
+			mount_crypt_stat->flags |=
+				ECRYPTFS_INFO_FILE_LOCK;
 			break;
 		case ecryptfs_opt_err:
 		default:

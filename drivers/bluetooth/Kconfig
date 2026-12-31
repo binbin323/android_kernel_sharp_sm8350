@@ -462,4 +462,13 @@ config BTFM_SLIM
 		Say Y here to compile support for Bluetooth slimbus driver
 		into the kernel or say M to compile as a module.
 
+config SHBT_POWER_CTRL
+	bool "BT_POWER customize"
+	default n
+
+config SHBT_XORST_CTRL
+	bool "XO_RST control customize"
+	depends on MSM_BT_POWER
+	default n
+
 endmenu

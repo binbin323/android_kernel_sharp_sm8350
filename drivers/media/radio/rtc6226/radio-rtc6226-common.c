@@ -141,7 +141,11 @@ void rtc6226_q_event(struct rtc6226_device *radio,
 
 	data_b = &radio->data_buf[RTC6226_FM_BUF_EVENTS];
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s updating event_q with event %x\n", __func__, event);
+#else
+	pr_info("%s updating event_q with event %x\n", __func__, event);
+#endif /* SHARP mod end */
 	if (kfifo_in_locked(data_b,
 				&evt,
 				1,
@@ -158,7 +162,11 @@ static int rtc6226_set_chan(struct rtc6226_device *radio, unsigned short chan)
 	unsigned short current_chan =
 		radio->registers[CHANNEL] & CHANNEL_CSR0_CH;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s CHAN=%d chan=%d\n", __func__, radio->registers[CHANNEL],
+#else
+	pr_info("%s CHAN=%d chan=%d\n", __func__, radio->registers[CHANNEL],
+#endif /* SHARP mod end */
 						chan);
 
 	/* start tuning */
@@ -171,7 +179,11 @@ static int rtc6226_set_chan(struct rtc6226_device *radio, unsigned short chan)
 	}
 
 done:
+#if 0 /* SHARP mod start */
 	FMDBG("%s exit %d\n", __func__, retval);
+#else
+	pr_info("%s exit %d\n", __func__, retval);
+#endif /* SHARP mod end */
 	return retval;
 }
 
@@ -184,20 +196,36 @@ static int rtc6226_get_freq(struct rtc6226_device *radio, unsigned int *freq)
 	unsigned short rssi = 0;
 	int retval;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter\n", __func__);
+#else
+	pr_info("%s enter\n", __func__);
+#endif /* SHARP mod end */
 
 	/* read channel */
 	retval = rtc6226_get_register(radio, CHANNEL1);
 	if (retval < 0) {
+#if 0 /* SHARP mod start */
 		FMDBG("%s fail to get register\n", __func__);
+#else
+		pr_info("%s fail to get register\n", __func__);
+#endif /* SHARP mod end */
 		goto end;
 	}
 	chan = radio->registers[CHANNEL1] & STATUS_READCH;
 	retval = rtc6226_get_register(radio, RSSI);
 	rssi = radio->registers[RSSI] & RSSI_RSSI;
+#if 0 /* SHARP mod start */
 	FMDBG("%s chan %d\n", __func__, chan);
+#else
+	pr_info("%s chan %d\n", __func__, chan);
+#endif /* SHARP mod end */
 	*freq = chan * TUNE_STEP_SIZE;
+#if 0 /* SHARP mod start */
 	FMDBG("FMRICHWAVE, freq= %d, rssi= %d dBuV\n", *freq, rssi);
+#else
+	pr_info("FMRICHWAVE, freq= %d, rssi= %d dBuV\n", *freq, rssi);
+#endif /* SHARP mod end */
 
 	if (rssi < radio->rssi_th)
 		rtc6226_q_event(radio, RTC6226_EVT_BELOW_TH);
@@ -219,7 +247,11 @@ int rtc6226_set_freq(struct rtc6226_device *radio, unsigned int freq)
 	unsigned char i;
 	int retval = 0;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter freq:%d\n", __func__, freq);
+#else
+	pr_info("%s enter freq:%d\n", __func__, freq);
+#endif /* SHARP mod end */
 
 	band_bottom = (radio->registers[RADIOSEEKCFG2] &
 		CHANNEL_CSR0_FREQ_BOT) * TUNE_STEP_SIZE;
@@ -230,18 +262,30 @@ int rtc6226_set_freq(struct rtc6226_device *radio, unsigned int freq)
 	/* Chan = Freq (Mhz) / 10 */
 	chan = (u16)(freq / TUNE_STEP_SIZE);
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s chan:%d freq:%d  band_bottom:%d\n", __func__,
+#else
+	pr_info("%s chan:%d freq:%d  band_bottom:%d\n", __func__,
+#endif /* SHARP mod end */
 			chan, freq, band_bottom);
 	retval = rtc6226_set_chan(radio, chan);
 	if (retval < 0) {
+#if 0 /* SHARP mod start */
 		FMDBG("%s fail to set chan\n", __func__);
+#else
+		pr_info("%s fail to set chan\n", __func__);
+#endif /* SHARP mod end */
 		goto end;
 	}
 
 	for (i = 0x12; i < RADIO_REGISTER_NUM; i++) {
 		retval = rtc6226_get_register(radio, i);
 		if (retval < 0) {
+#if 0 /* SHARP mod start */
 			FMDBG("%s fail to get register\n", __func__);
+#else
+			pr_info("%s fail to get register\n", __func__);
+#endif /* SHARP mod end */
 			goto end;
 		}
 	}
@@ -260,7 +304,11 @@ static int rtc6226_set_seek(struct rtc6226_device *radio,
 	int retval = 0;
 	unsigned short seekcfg1_val = radio->registers[SEEKCFG1];
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter up:%d wrap:%d, th:%d\n", __func__, seek_up, seek_wrap,
+#else
+	pr_info("%s enter up:%d wrap:%d, th:%d\n", __func__, seek_up, seek_wrap,
+#endif /* SHARP mod end */
 						seekcfg1_val);
 	if (seek_wrap)
 		radio->registers[SEEKCFG1] &= ~SEEKCFG1_CSR0_SKMODE;
@@ -288,7 +336,11 @@ static int rtc6226_set_seek(struct rtc6226_device *radio,
 	}
 
 done:
+#if 0 /* SHARP mod start */
 	FMDBG("%s exit %d\n", __func__, retval);
+#else
+	pr_info("%s exit %d\n", __func__, retval);
+#endif /* SHARP mod end */
 	return retval;
 }
 
@@ -312,20 +364,42 @@ void rtc6226_scan(struct work_struct *work)
 	struct kfifo *data_b;
 	int len = 0;
 	u32 next_freq_khz;
+#if 0 /* SHARP mod start */
 	u8 factor;
+#else
+#endif /* SHARP mod end */
 	int retval = 0;
 	int i, rssi;
+#if 0 /* SHARP mod start */
+#else
+	unsigned long time;
+#endif /* SHARP mod end */
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter\n", __func__);
+#else
+	pr_info("%s enter\n", __func__);
+#endif /* SHARP mod end */
 
 	radio = container_of(work, struct rtc6226_device, work_scan.work);
-
+#if 0 /* SHARP mod start */
+#else
+	mutex_lock(&radio->lock);
+#endif /* SHARP mod end */
 	retval = rtc6226_get_freq(radio, &current_freq_khz);
 	if (retval < 0) {
+#if 0 /* SHARP mod start */
 		FMDERR("%s fail to get freq\n", __func__);
+#else
+		pr_err("%s fail to get freq\n", __func__);
+#endif /* SHARP mod end */
 		goto seek_tune_fail;
 	}
+#if 0 /* SHARP mod start */
 	FMDBG("%s current freq %d\n", __func__, current_freq_khz);
+#else
+	pr_info("%s current freq %d\n", __func__, current_freq_khz);
+#endif /* SHARP mod end */
 		/* tune to lowest freq of the band */
 	radio->seek_tune_status = SCAN_PENDING;
 	retval = rtc6226_set_freq(radio,
@@ -333,61 +407,125 @@ void rtc6226_scan(struct work_struct *work)
 	if (retval < 0)
 		goto seek_tune_fail;
 	/* wait for tune to complete. */
+#if 0 /* SHARP mod start */
 	if (!wait_for_completion_timeout(&radio->completion,
-				msecs_to_jiffies(TUNE_TIMEOUT_MSEC))) {
+				msecs_to_jiffies(WAIT_TIMEOUT_MSEC))) {
 		FMDERR("In %s, didn't receive STC for tune\n", __func__);
+#else
+	mutex_unlock(&radio->lock);
+	time = wait_for_completion_timeout(&radio->completion, msecs_to_jiffies(WAIT_TIMEOUT_MSEC));
+	mutex_lock(&radio->lock);
+	if (!time) {
+		pr_err("In %s, didn't receive STC for tune\n", __func__);
+#endif /* SHARP mod end */
 		rtc6226_q_event(radio, RTC6226_EVT_ERROR);
+#if 0 /* SHARP mod start */
+#else
+		mutex_unlock(&radio->lock);
+#endif /* SHARP mod end */
 		return;
 	}
 
 	while (1) {
 		if (radio->is_search_cancelled) {
+#if 0 /* SHARP mod start */
 			FMDERR("%s: scan cancelled\n", __func__);
+#else
+			pr_err("%s: scan cancelled\n", __func__);
+#endif /* SHARP mod end */
 			if (radio->g_search_mode == SCAN_FOR_STRONG)
 				goto seek_tune_fail;
 			else
 				goto seek_cancelled;
 			goto seek_cancelled;
 		} else if (radio->mode != FM_RECV) {
+#if 0 /* SHARP mod start */
 			FMDERR("%s: FM is not in proper state\n", __func__);
+#else
+			pr_err("%s: FM is not in proper state\n", __func__);
+#endif /* SHARP mod end */
 			rtc6226_q_event(radio, RTC6226_EVT_ERROR);
+#if 0 /* SHARP mod start */
+#else
+			mutex_unlock(&radio->lock);
+#endif /* SHARP mod end */
 			return;
 		}
 
 		retval = rtc6226_set_seek(radio, SRCH_UP, WRAP_DISABLE);
 		if (retval < 0) {
+#if 0 /* SHARP mod start */
 			FMDERR("%s seek fail %d\n", __func__, retval);
+#else
+			pr_err("%s seek fail %d\n", __func__, retval);
+#endif /* SHARP mod end */
 			goto seek_tune_fail;
 		}
 			/* wait for seek to complete */
+#if 0 /* SHARP mod start */
 		if (!wait_for_completion_timeout(&radio->completion,
-					msecs_to_jiffies(SEEK_TIMEOUT_MSEC))) {
+					msecs_to_jiffies(WAIT_TIMEOUT_MSEC))) {
 			FMDERR("%s:timeout didn't receive STC for seek\n",
+#else
+		mutex_unlock(&radio->lock);
+		time = wait_for_completion_timeout(&radio->completion, msecs_to_jiffies(WAIT_TIMEOUT_MSEC));
+		mutex_lock(&radio->lock);
+		if (!time) {
+			pr_err("%s:timeout didn't receive STC for seek\n",
+#endif /* SHARP mod end */
 						__func__);
 			rtc6226_get_all_registers(radio);
 			for (i = 0; i < 16; i++)
+#if 0 /* SHARP mod start */
 				FMDBG("%s registers[%d]:%x\n", __func__, i,
+#else
+				pr_info("%s registers[%d]:%x\n", __func__, i,
+#endif /* SHARP mod end */
 					radio->registers[i]);
 			/* FM is not correct state or scan is cancelled */
 			rtc6226_q_event(radio, RTC6226_EVT_ERROR);
+#if 0 /* SHARP mod start */
+#else
+			mutex_unlock(&radio->lock);
+#endif /* SHARP mod end */
 			return;
 		} else
+#if 0 /* SHARP mod start */
 			FMDERR("%s: received STC for seek\n", __func__);
+#else
+			pr_err("%s: received STC for seek\n", __func__);
+#endif /* SHARP mod end */
 
 		retval = rtc6226_get_freq(radio, &next_freq_khz);
 		if (retval < 0) {
+#if 0 /* SHARP mod start */
 			FMDERR("%s fail to get freq\n", __func__);
+#else
+			pr_err("%s fail to get freq\n", __func__);
+#endif /* SHARP mod end */
 			goto seek_tune_fail;
 		}
+#if 0 /* SHARP mod start */
 		FMDBG("%s next freq %d\n", __func__, next_freq_khz);
+#else
+		pr_info("%s next freq %d\n", __func__, next_freq_khz);
+#endif /* SHARP mod end */
 
 		retval = rtc6226_get_register(radio, RSSI);
 		if (retval < 0) {
+#if 0 /* SHARP mod start */
 			FMDERR("%s read fail to RSSI\n", __func__);
+#else
+			pr_err("%s read fail to RSSI\n", __func__);
+#endif /* SHARP mod end */
 			goto seek_tune_fail;
 		}
 		rssi = radio->registers[RSSI] & RSSI_RSSI;
+#if 0 /* SHARP mod start */
 		FMDBG("%s valid channel %d, rssi %d threshold rssi %d\n",
+#else
+		pr_info("%s valid channel %d, rssi %d threshold rssi %d\n",
+#endif /* SHARP mod end */
 				 __func__, next_freq_khz, rssi, radio->rssi_th);
 
 		if (radio->g_search_mode == SCAN && rssi >= radio->rssi_th)
@@ -397,23 +535,43 @@ void rtc6226_scan(struct work_struct *work)
 		 * don't need to sleep for dwell time.
 		 */
 		if (radio->is_search_cancelled) {
+#if 0 /* SHARP mod start */
 			FMDERR("%s: scan cancelled\n", __func__);
+#else
+			pr_err("%s: scan cancelled\n", __func__);
+#endif /* SHARP mod end */
 			if (radio->g_search_mode == SCAN_FOR_STRONG)
 				goto seek_tune_fail;
 			else
 				goto seek_cancelled;
 			goto seek_cancelled;
 		} else if (radio->mode != FM_RECV) {
+#if 0 /* SHARP mod start */
 			FMDERR("%s: FM is not in proper state\n", __func__);
+#else
+			pr_err("%s: FM is not in proper state\n", __func__);
+#endif /* SHARP mod end */
 			rtc6226_q_event(radio, RTC6226_EVT_ERROR);
+#if 0 /* SHARP mod start */
+#else
+			mutex_unlock(&radio->lock);
+#endif /* SHARP mod end */
 			return;
 		}
+#if 0 /* SHARP mod start */
 		FMDBG("%s update search list %d\n", __func__, next_freq_khz);
+#else
+		pr_info("%s update search list %d\n", __func__, next_freq_khz);
+#endif /* SHARP mod end */
 		if (radio->g_search_mode == SCAN && rssi >= radio->rssi_th) {
 			/* sleep for dwell period */
 			msleep(radio->dwell_time_sec * 1000);
 			/* need to queue the event when the seek completes */
+#if 0 /* SHARP mod start */
 			FMDBG("%s frequency update list %d\n", __func__,
+#else
+			pr_info("%s frequency update list %d\n", __func__,
+#endif /* SHARP mod end */
 				next_freq_khz);
 			rtc6226_q_event(radio, RTC6226_EVT_SCAN_NEXT);
 		} else if (radio->g_search_mode == SCAN_FOR_STRONG
@@ -421,13 +579,22 @@ void rtc6226_scan(struct work_struct *work)
 			rtc6226_update_search_list(radio, next_freq_khz);
 		}
 
+#if 0 /* SHARP mod start */
 		FMDBG("%s : STATUS=0x%4.4hx\n", __func__,
+#else
+		pr_info("%s : STATUS=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 				radio->registers[STATUS]);
 		if (radio->registers[STATUS] & STATUS_SF ||
 				(radio->recv_conf.band_high_limit *
 				TUNE_STEP_SIZE) == next_freq_khz) {
+#if 0 /* SHARP mod start */
 			FMDERR("%s Seek one more time if lower freq is valid\n",
+#else
+			pr_err("%s Seek one more time if lower freq is valid\n",
+#endif /* SHARP mod end */
 					__func__);
+#if 0 /* SHARP mod start */
 			// Tuned to band low limit + chan spacing then seek down with
 			// bandlimit config
 			if (radio->space == 0)
@@ -448,23 +615,51 @@ void rtc6226_scan(struct work_struct *work)
 				return;
 			}
 			retval = rtc6226_set_seek(radio, SRCH_DOWN, WRAP_DISABLE);
+#else
+			retval = rtc6226_set_seek(radio, SRCH_UP, WRAP_ENABLE);
+#endif /* SHARP mod end */
 			if (retval < 0) {
+#if 0 /* SHARP mod start */
 				FMDERR("%s seek fail %d\n", __func__, retval);
+#else
+				pr_err("%s seek fail %d\n", __func__, retval);
+#endif /* SHARP mod end */
 				goto seek_tune_fail;
 			}
+#if 0 /* SHARP mod start */
 			if (!wait_for_completion_timeout(&radio->completion,
-					msecs_to_jiffies(SEEK_TIMEOUT_MSEC))) {
+					msecs_to_jiffies(WAIT_TIMEOUT_MSEC))) {
 				FMDERR("timeout didn't receive STC for seek\n");
+#else
+			mutex_unlock(&radio->lock);
+			time = wait_for_completion_timeout(&radio->completion, msecs_to_jiffies(WAIT_TIMEOUT_MSEC));
+			mutex_lock(&radio->lock);
+			if (!time) {
+				pr_err("timeout didn't receive STC for seek\n");
+#endif /* SHARP mod end */
 				rtc6226_q_event(radio, RTC6226_EVT_ERROR);
+#if 0 /* SHARP mod start */
+#else
+				mutex_unlock(&radio->lock);
+#endif /* SHARP mod end */
 				return;
 			} else {
+#if 0 /* SHARP mod start */
 				FMDERR("%s: received STC for seek\n", __func__);
+#else
+				pr_err("%s: received STC for seek\n", __func__);
+#endif /* SHARP mod end */
 				retval = rtc6226_get_freq(radio,
 						&next_freq_khz);
 				if (retval < 0) {
+#if 0 /* SHARP mod start */
 					FMDERR("%s getFreq failed\n", __func__);
+#else
+					pr_err("%s getFreq failed\n", __func__);
+#endif /* SHARP mod end */
 					goto seek_tune_fail;
 				}
+#if 0 /* SHARP mod start */
 				retval = rtc6226_get_register(radio, RSSI);
 				if (retval < 0) {
 					FMDERR("%s read fail to RSSI\n",
@@ -481,6 +676,13 @@ void rtc6226_scan(struct work_struct *work)
 						(radio->recv_conf.band_high_limit *
 						TUNE_STEP_SIZE) == next_freq_khz) {
 					FMDERR("lower band freq is valid\n");
+#else
+				if ((radio->recv_conf.band_low_limit *
+						TUNE_STEP_SIZE) ==
+							next_freq_khz &&
+						rssi >= radio->rssi_th) {
+					pr_err("lower band freq is valid\n");
+#endif /* SHARP mod end */
 					rtc6226_q_event(radio,
 						RTC6226_EVT_TUNE_SUCC);
 					/* sleep for dwell period */
@@ -507,41 +709,64 @@ seek_cancelled:
 	/* tune to original frequency */
 	retval = rtc6226_set_freq(radio, current_freq_khz);
 	if (retval < 0)
+#if 0 /* SHARP mod start */
 		FMDERR("%s: Tune to orig freq failed with error %d\n",
+#else
+		pr_err("%s: Tune to orig freq failed with error %d\n",
+#endif /* SHARP mod end */
 				__func__, retval);
 	else {
+#if 0 /* SHARP mod start */
 		if (!wait_for_completion_timeout(&radio->completion,
-			msecs_to_jiffies(TUNE_TIMEOUT_MSEC)))
+			msecs_to_jiffies(WAIT_TIMEOUT_MSEC)))
 			FMDERR("%s: didn't receive STD for tune\n", __func__);
+#else
+		mutex_unlock(&radio->lock);
+		time = wait_for_completion_timeout(&radio->completion, msecs_to_jiffies(WAIT_TIMEOUT_MSEC));
+		mutex_lock(&radio->lock);
+		if (!time)
+			pr_err("%s: didn't receive STD for tune\n", __func__);
+#endif /* SHARP mod end */
 		else
+#if 0 /* SHARP mod start */
 			FMDERR("%s: received STD for tune\n", __func__);
+#else
+			pr_err("%s: received STD for tune\n", __func__);
+#endif /* SHARP mod end */
 	}
-	/* Enable the RDS as it was disabled before scan */
-	rtc6226_rds_on(radio);
 	rtc6226_q_event(radio, RTC6226_EVT_SEEK_COMPLETE);
 	rtc6226_q_event(radio, RTC6226_EVT_TUNE_SUCC);
 	radio->seek_tune_status = NO_SEEK_TUNE_PENDING;
+#if 0 /* SHARP mod start */
 	FMDERR("%s seek cancelled %d\n", __func__, retval);
+#else
+	pr_err("%s seek cancelled %d\n", __func__, retval);
+	mutex_unlock(&radio->lock);
+#endif /* SHARP mod end */
 	return;
-
 }
 
 int rtc6226_cancel_seek(struct rtc6226_device *radio)
 {
 	int retval = 0;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter\n", __func__);
 	mutex_lock(&radio->lock);
+#else
+	pr_info("%s enter\n", __func__);
+#endif /* SHARP mod end */
 
 	/* stop seeking */
 	radio->registers[SEEKCFG1] &= ~SEEKCFG1_CSR0_SEEK;
 	retval = rtc6226_set_register(radio, SEEKCFG1);
 	complete(&radio->completion);
 
+#if 0 /* SHARP mod start */
 	mutex_unlock(&radio->lock);
+#else
+#endif /* SHARP mod end */
 	radio->is_search_cancelled = true;
-	if (radio->g_search_mode == SEEK)
-		rtc6226_q_event(radio, RTC6226_EVT_SEEK_COMPLETE);
 
 	return retval;
 
@@ -554,7 +779,11 @@ void rtc6226_search(struct rtc6226_device *radio, bool on)
 	current_freq_khz = radio->tuned_freq_khz;
 
 	if (on) {
+#if 0 /* SHARP mod start */
 		FMDBG("%s: Queuing the work onto scan work q\n", __func__);
+#else
+		pr_info("%s: Queuing the work onto scan work q\n", __func__);
+#endif /* SHARP mod end */
 		queue_delayed_work(radio->wqueue_scan, &radio->work_scan,
 					msecs_to_jiffies(10));
 	} else {
@@ -585,7 +814,11 @@ int rtc6226_start(struct rtc6226_device *radio)
 	}
 
 	if (retval < 0) {
+#if 0 /* SHARP mod start */
 		FMDERR("%s set to fail retval = %d\n", __func__, retval);
+#else
+		pr_err("%s set to fail retval = %d\n", __func__, retval);
+#endif /* SHARP mod end */
 		/* goto done;*/
 	}
 	msleep(30);
@@ -601,13 +834,21 @@ int rtc6226_start(struct rtc6226_device *radio)
 	}
 
 	if (retval < 0)
+#if 0 /* SHARP mod start */
 		FMDERR("%s set to fail 0x96AA %d\n", __func__, retval);
+#else
+		pr_err("%s set to fail 0x96AA %d\n", __func__, retval);
+#endif /* SHARP mod end */
 	msleep(30);
 
 	/* get device and chip versions */
 	rtc6226_get_register(radio, DEVICEID);
 	rtc6226_get_register(radio, CHIPID);
+#if 0 /* SHARP mod start */
 	FMDBG("%s DeviceID=0x%x ChipID=0x%x Addr=0x%x\n", __func__,
+#else
+	pr_info("%s DeviceID=0x%x ChipID=0x%x Addr=0x%x\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[DEVICEID], radio->registers[CHIPID],
 		radio->client->addr);
 
@@ -616,26 +857,62 @@ int rtc6226_start(struct rtc6226_device *radio)
 	if (retval < 0)
 		goto done;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s rtc6226_power_up1: DeviceID=0x%4.4hx ChipID=0x%4.4hx\n",
+#else
+	pr_info("%s rtc6226_power_up1: DeviceID=0x%4.4hx ChipID=0x%4.4hx\n",
+#endif /* SHARP mod end */
 		__func__,
 		radio->registers[DEVICEID], radio->registers[CHIPID]);
+#if 0 /* SHARP mod start */
 	FMDBG("%s rtc6226_power_up2: Reg2=0x%4.4hx Reg3=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s rtc6226_power_up2: Reg2=0x%4.4hx Reg3=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[MPXCFG], radio->registers[CHANNEL]);
+#if 0 /* SHARP mod start */
 	FMDBG("%s rtc6226_power_up3: Reg4=0x%4.4hx Reg5=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s rtc6226_power_up3: Reg4=0x%4.4hx Reg5=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[SYSCFG], radio->registers[SEEKCFG1]);
+#if 0 /* SHARP mod start */
 	FMDBG("%s rtc6226_power_up4: Reg6=0x%4.4hx Reg7=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s rtc6226_power_up4: Reg6=0x%4.4hx Reg7=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[POWERCFG], radio->registers[PADCFG]);
+#if 0 /* SHARP mod start */
 	FMDBG("%s rtc6226_power_up5: Reg8=0x%4.4hx Reg9=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s rtc6226_power_up5: Reg8=0x%4.4hx Reg9=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[8], radio->registers[9]);
+#if 0 /* SHARP mod start */
 	FMDBG("%s rtc6226_power_up6: regA=0x%4.4hx RegB=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s rtc6226_power_up6: regA=0x%4.4hx RegB=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[10], radio->registers[11]);
+#if 0 /* SHARP mod start */
 	FMDBG("%s rtc6226_power_up7: regC=0x%4.4hx RegD=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s rtc6226_power_up7: regC=0x%4.4hx RegD=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[12], radio->registers[13]);
+#if 0 /* SHARP mod start */
 	FMDBG("%s rtc6226_power_up8: regE=0x%4.4hx RegF=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s rtc6226_power_up8: regE=0x%4.4hx RegF=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[14], radio->registers[15]);
 
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s DeviceID=0x%x ChipID=0x%x Addr=0x%x\n", __func__,
+#else
+	pr_info("%s DeviceID=0x%x ChipID=0x%x Addr=0x%x\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[DEVICEID], radio->registers[CHIPID],
 		radio->client->addr);
 
@@ -650,6 +927,37 @@ int rtc6226_start(struct rtc6226_device *radio)
 	retval = rtc6226_set_serial_registers(radio, initbuf, 0x8E);
 	if (retval < 0)
 		goto done;
+
+	/* initial patch 03 */
+	initbuf[0] = 0x80CE;
+	retval = rtc6226_set_serial_registers(radio, initbuf, 0x59);
+	if (retval < 0)
+		goto done;
+
+	/* initial patch 04 */
+	initbuf[0] = 0x0300;
+	retval = rtc6226_set_serial_registers(radio, initbuf, 0x60);
+	if (retval < 0)
+		goto done;
+
+	/* initial patch 05 */
+	initbuf[0] = 0x75B4;
+	retval = rtc6226_set_serial_registers(radio, initbuf, 0x9D);
+	if (retval < 0)
+		goto done;
+
+	/* initial patch 06 */
+	initbuf[0] = 0x6200;
+	retval = rtc6226_set_serial_registers(radio, initbuf, 0x20);
+	if (retval < 0)
+		goto done;
+
+	/* initial patch 07 */
+	initbuf[0] = 0x0A40;
+	retval = rtc6226_set_serial_registers(radio, initbuf, 0x82);
+	if (retval < 0)
+		goto done;
+
 
 done:
 	return retval;
@@ -691,12 +999,19 @@ static void rtc6226_get_rds(struct rtc6226_device *radio)
 {
 	int retval = 0;
 
+#if 0 /* SHARP mod start */
 	mutex_lock(&radio->lock);
+#else
+#endif /* SHARP mod end */
 	retval = rtc6226_get_all_registers(radio);
 
 	if (retval < 0) {
+#if 0 /* SHARP mod start */
 		FMDERR("%s read fail%d\n", __func__, retval);
 		mutex_unlock(&radio->lock);
+#else
+		pr_err("%s read fail%d\n", __func__, retval);
+#endif /* SHARP mod end */
 		return;
 	}
 	radio->block[0] = radio->registers[BA_DATA];
@@ -708,28 +1023,47 @@ static void rtc6226_get_rds(struct rtc6226_device *radio)
 	radio->bler[1] = (radio->registers[RSSI] & RSSI_RDS_BB_ERRS) >> 12;
 	radio->bler[2] = (radio->registers[RSSI] & RSSI_RDS_BC_ERRS) >> 10;
 	radio->bler[3] = (radio->registers[RSSI] & RSSI_RDS_BD_ERRS) >> 8;
+#if 0 /* SHARP mod start */
 	mutex_unlock(&radio->lock);
+#else
+#endif /* SHARP mod end */
 }
 
 static void rtc6226_pi_check(struct rtc6226_device *radio, u16 current_pi)
 {
 	if (radio->pi != current_pi) {
+#if 0 /* SHARP mod start */
 		FMDBG("%s current_pi %x , radio->pi %x\n"
+#else
+		pr_info("%s current_pi %x , radio->pi %x\n"
+#endif /* SHARP mod end */
 				, __func__, current_pi, radio->pi);
 		radio->pi = current_pi;
 	} else {
+#if 0 /* SHARP mod start */
 		FMDBG("%s Received same PI code\n", __func__);
+#else
+		pr_info("%s Received same PI code\n", __func__);
+#endif /* SHARP mod end */
 	}
 }
 
 static void rtc6226_pty_check(struct rtc6226_device *radio, u8 current_pty)
 {
 	if (radio->pty != current_pty) {
+#if 0 /* SHARP mod start */
 		FMDBG("%s PTY code of radio->block[1] = %x\n",
+#else
+		pr_info("%s PTY code of radio->block[1] = %x\n",
+#endif /* SHARP mod end */
 			__func__, current_pty);
 		radio->pty = current_pty;
 	} else {
+#if 0 /* SHARP mod start */
 		FMDBG("%s PTY repeated\n", __func__);
+#else
+		pr_info("%s PTY repeated\n", __func__);
+#endif /* SHARP mod end */
 	}
 }
 
@@ -813,7 +1147,11 @@ static void rtc6226_update_af_list(struct rtc6226_device *radio)
 
 		if (af_data >= MIN_AF_CNT_CODE && af_data <= MAX_AF_CNT_CODE) {
 
+#if 0 /* SHARP mod start */
 			FMDBG("%s: resetting af info, freq %u, pi %u\n",
+#else
+			pr_info("%s: resetting af info, freq %u, pi %u\n",
+#endif /* SHARP mod end */
 					__func__, tuned_freq_khz, radio->pi);
 			radio->af_info2.inval_freq_cnt = 0;
 			radio->af_info2.cnt = 0;
@@ -824,7 +1162,11 @@ static void rtc6226_update_af_list(struct rtc6226_device *radio)
 			radio->af_info2.orig_freq_khz = tuned_freq_khz;
 			radio->af_info2.pi = radio->pi;
 
+#if 0 /* SHARP mod start */
 			FMDBG("%s: current freq is %u, AF cnt is %u\n",
+#else
+			pr_info("%s: current freq is %u, AF cnt is %u\n",
+#endif /* SHARP mod end */
 				__func__, tuned_freq_khz, radio->af_info2.cnt);
 		} else if (af_data >= MIN_AF_FREQ_CODE &&
 				af_data <= MAX_AF_FREQ_CODE &&
@@ -834,14 +1176,22 @@ static void rtc6226_update_af_list(struct rtc6226_device *radio)
 			af_freq_khz = SCALE_AF_CODE_TO_FREQ_KHZ(af_data);
 			retval = is_valid_freq(radio, af_freq_khz);
 			if (!retval) {
+#if 0 /* SHARP mod start */
 				FMDBG("%s: Invalid AF\n", __func__);
+#else
+				pr_info("%s: Invalid AF\n", __func__);
+#endif /* SHARP mod end */
 				radio->af_info2.inval_freq_cnt++;
 				continue;
 			}
 
 			retval = is_new_freq(radio, af_freq_khz);
 			if (!retval) {
+#if 0 /* SHARP mod start */
 				FMDBG("%s: Duplicate AF\n", __func__);
+#else
+				pr_info("%s: Duplicate AF\n", __func__);
+#endif /* SHARP mod end */
 				radio->af_info2.inval_freq_cnt++;
 				continue;
 			}
@@ -849,7 +1199,11 @@ static void rtc6226_update_af_list(struct rtc6226_device *radio)
 			/* update the AF list */
 			radio->af_info2.af_list[radio->af_info2.size++] =
 				af_freq_khz;
+#if 0 /* SHARP mod start */
 			FMDBG("%s: AF is %u\n", __func__, af_freq_khz);
+#else
+			pr_info("%s: AF is %u\n", __func__, af_freq_khz);
+#endif /* SHARP mod end */
 			if ((radio->af_info2.size +
 					radio->af_info2.inval_freq_cnt ==
 					radio->af_info2.cnt) &&
@@ -886,7 +1240,11 @@ static void rtc6226_update_af_list(struct rtc6226_device *radio)
 						GET_AF_EVT_LEN(ev.af_size),
 						&lock);
 
+#if 0 /* SHARP mod start */
 				FMDBG("%s: posting AF list evt,currfreq %u\n",
+#else
+				pr_info("%s: posting AF list evt,currfreq %u\n",
+#endif /* SHARP mod end */
 						__func__, ev.tune_freq_khz);
 
 				rtc6226_q_event(radio,
@@ -904,7 +1262,11 @@ static void rtc6226_update_ps(struct rtc6226_device *radio, u8 addr, u8 ps)
 	u8 *data;
 	struct kfifo *data_b;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter addr:%x ps:%x\n", __func__, addr, ps);
+#else
+	pr_info("%s enter addr:%x ps:%x\n", __func__, addr, ps);
+#endif /* SHARP mod end */
 
 	if (radio->ps_tmp0[addr] == ps) {
 		if (radio->ps_cnt[addr] < PS_VALIDATE_LIMIT) {
@@ -938,7 +1300,11 @@ static void rtc6226_update_ps(struct rtc6226_device *radio, u8 addr, u8 ps)
 
 	for (i = 0; i < MAX_PS_LEN; i++) {
 		if (radio->ps_cnt[i] < PS_VALIDATE_LIMIT) {
+#if 0 /* SHARP mod start */
 			FMDBG("%s ps_cnt[%d] %d\n", __func__, i,
+#else
+			pr_info("%s ps_cnt[%d] %d\n", __func__, i,
+#endif /* SHARP mod end */
 				radio->ps_cnt[i]);
 			ps_cmplt = false;
 			return;
@@ -950,7 +1316,11 @@ static void rtc6226_update_ps(struct rtc6226_device *radio, u8 addr, u8 ps)
 			(radio->ps_display[i] == radio->ps_tmp0[i]); i++)
 			;
 		if (i == MAX_PS_LEN) {
+#if 0 /* SHARP mod start */
 			FMDBG("%s Same PS string repeated\n", __func__);
+#else
+			pr_info("%s Same PS string repeated\n", __func__);
+#endif /* SHARP mod end */
 			return;
 		}
 
@@ -969,11 +1339,19 @@ static void rtc6226_update_ps(struct rtc6226_device *radio, u8 addr, u8 ps)
 			data_b = &radio->data_buf[RTC6226_FM_BUF_PS_RDS];
 			kfifo_in_locked(data_b, data, PS_EVT_DATA_LEN,
 				&radio->buf_lock[RTC6226_FM_BUF_PS_RDS]);
+#if 0 /* SHARP mod start */
 			FMDBG("%s Q the PS event\n", __func__);
+#else
+			pr_info("%s Q the PS event\n", __func__);
+#endif /* SHARP mod end */
 			rtc6226_q_event(radio, RTC6226_EVT_NEW_PS_RDS);
 			kfree(data);
 		} else {
+#if 0 /* SHARP mod start */
 			FMDERR("%s Memory allocation failed for PTY\n",
+#else
+			pr_err("%s Memory allocation failed for PTY\n",
+#endif /* SHARP mod end */
 				__func__);
 		}
 	}
@@ -986,11 +1364,19 @@ static void display_rt(struct rtc6226_device *radio)
 	struct kfifo *data_b;
 	bool rt_cmplt = true;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter\n", __func__);
+#else
+	pr_info("%s enter\n", __func__);
+#endif /* SHARP mod end */
 
 	for (i = 0; i < MAX_RT_LEN; i++) {
 		if (radio->rt_cnt[i] < RT_VALIDATE_LIMIT) {
+#if 0 /* SHARP mod start */
 			FMDBG("%s rt_cnt %d\n", __func__, radio->rt_cnt[i]);
+#else
+			pr_info("%s rt_cnt %d\n", __func__, radio->rt_cnt[i]);
+#endif /* SHARP mod end */
 			rt_cmplt = false;
 			return;
 		}
@@ -1005,7 +1391,11 @@ static void display_rt(struct rtc6226_device *radio)
 		(radio->rt_display[i] == radio->rt_tmp0[i]); i++)
 			;
 		if (i == len) {
+#if 0 /* SHARP mod start */
 			FMDBG("%s Same RT string repeated\n", __func__);
+#else
+			pr_info("%s Same RT string repeated\n", __func__);
+#endif /* SHARP mod end */
 			return;
 		}
 		for (i = 0; i < len; i++)
@@ -1021,11 +1411,19 @@ static void display_rt(struct rtc6226_device *radio)
 			data_b = &radio->data_buf[RTC6226_FM_BUF_RT_RDS];
 			kfifo_in_locked(data_b, data, OFFSET_OF_RT + len,
 				&radio->buf_lock[RTC6226_FM_BUF_RT_RDS]);
+#if 0 /* SHARP mod start */
 			FMDBG("%s Q the RT event\n", __func__);
+#else
+			pr_info("%s Q the RT event\n", __func__);
+#endif /* SHARP mod end */
 			rtc6226_q_event(radio, RTC6226_EVT_NEW_RT_RDS);
 			kfree(data);
 		} else {
+#if 0 /* SHARP mod start */
 			FMDERR("%s Memory allocation failed for PTY\n",
+#else
+			pr_err("%s Memory allocation failed for PTY\n",
+#endif /* SHARP mod end */
 				__func__);
 		}
 	}
@@ -1037,7 +1435,11 @@ static void rt_handler(struct rtc6226_device *radio, u8 ab_flg,
 	u8 i, errcnt, blermax;
 	bool rt_txt_chg = false;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter\n", __func__);
+#else
+	pr_info("%s enter\n", __func__);
+#endif /* SHARP mod end */
 
 	if (ab_flg != radio->rt_flag && radio->valid_rt_flg) {
 		for (i = 0; i < sizeof(radio->rt_cnt); i++) {
@@ -1109,8 +1511,13 @@ static void rtc6226_raw_rds(struct rtc6226_device *radio)
 
 	aid = radio->block[3];
 	app_grp_typ = radio->block[1] & APP_GRP_typ_MASK;
+#if 0 /* SHARP mod start */
 	FMDBG("%s app_grp_typ = %x\n", __func__, app_grp_typ);
 	FMDBG("%s AID = %x\n", __func__, aid);
+#else
+	pr_info("%s app_grp_typ = %x\n", __func__, app_grp_typ);
+	pr_info("%s AID = %x\n", __func__, aid);
+#endif /* SHARP mod end */
 
 	switch (aid) {
 	case ERT_AID:
@@ -1132,7 +1539,11 @@ static void rtc6226_raw_rds(struct rtc6226_device *radio)
 		}
 		break;
 	default:
-		FMDBG("%s Not handling the AID of  %x\n", __func__, aid);
+#if 0 /* SHARP mod start */
+		FMDBG("%s Not handling the AID of %x\n", __func__, aid);
+#else
+		pr_info("%s Not handling the AID of %x\n", __func__, aid);
+#endif /* SHARP mod end */
 		break;
 	}
 }
@@ -1145,7 +1556,11 @@ static void rtc6226_ev_ert(struct rtc6226_device *radio)
 	if (radio->ert_len <= 0)
 		return;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter\n", __func__);
+#else
+	pr_info("%s enter\n", __func__);
+#endif /* SHARP mod end */
 	data = kmalloc((radio->ert_len + ERT_OFFSET), GFP_ATOMIC);
 	if (data != NULL) {
 		data[0] = radio->ert_len;
@@ -1174,15 +1589,24 @@ static void rtc6226_buff_ert(struct rtc6226_device *radio)
 	if (radio->c_byt_pair_index == byte_pair_index) {
 		for (i = 2; i <= 3; i++) {
 			info_byte = radio->block[i];
+#if 0 /* SHARP mod start */
 			FMDBG("%s info_byte = %x\n", __func__, info_byte);
 			FMDBG("%s ert_len = %x\n", __func__, radio->ert_len);
+#else
+			pr_info("%s info_byte = %x\n", __func__, info_byte);
+			pr_info("%s ert_len = %x\n", __func__, radio->ert_len);
+#endif /* SHARP mod end */
 			if (radio->ert_len > (MAX_ERT_LEN - 2))
 				return;
 			radio->ert_buf[radio->ert_len] = radio->block[i] >> 8;
 			radio->ert_buf[radio->ert_len + 1] =
 				radio->block[i] & 0xFF;
 			radio->ert_len += ERT_CNT_PER_BLK;
+#if 0 /* SHARP mod start */
 			FMDBG("%s utf_8_flag = %d\n", __func__,
+#else
+			pr_info("%s utf_8_flag = %d\n", __func__,
+#endif /* SHARP mod end */
 				radio->utf_8_flag);
 			if ((radio->utf_8_flag == 0) &&
 					(info_byte == END_OF_RT)) {
@@ -1246,7 +1670,11 @@ static void rtc6226_rt_plus(struct rtc6226_device *radio)
 		len += RT_PLUS_OFFSET;
 		data = kmalloc(len, GFP_ATOMIC);
 	} else {
+#if 0 /* SHARP mod start */
 		FMDERR("%s:Len is zero\n", __func__);
+#else
+		pr_err("%s:Len is zero\n", __func__);
+#endif /* SHARP mod end */
 		return;
 	}
 	if (data != NULL) {
@@ -1290,7 +1718,11 @@ static void rtc6226_rt_plus(struct rtc6226_device *radio)
 		rtc6226_q_event(radio, RTC6226_EVT_NEW_RT_PLUS);
 		kfree(data);
 	} else {
+#if 0 /* SHARP mod start */
 		FMDERR("%s:memory allocation failed\n", __func__);
+#else
+		pr_err("%s:memory allocation failed\n", __func__);
+#endif /* SHARP mod end */
 	}
 }
 
@@ -1303,12 +1735,22 @@ void rtc6226_rds_handler(struct work_struct *worker)
 	radio = container_of(worker, struct rtc6226_device, rds_worker);
 
 	if (!radio) {
+#if 0 /* SHARP mod start */
 		FMDERR("%s:radio is null\n", __func__);
+#else
+		pr_err("%s:radio is null\n", __func__);
+#endif /* SHARP mod end */
 		return;
 	}
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter\n", __func__);
 
+#else
+	pr_info("%s enter\n", __func__);
+
+	mutex_lock(&radio->lock);
+#endif /* SHARP mod end */
 	rtc6226_get_rds(radio);
 
 	if (radio->bler[0] < CORRECTED_THREE_TO_FIVE)
@@ -1316,9 +1758,17 @@ void rtc6226_rds_handler(struct work_struct *worker)
 
 	if (radio->bler[1] < CORRECTED_ONE_TO_TWO) {
 		grp_type = radio->block[1] >> OFFSET_OF_GRP_TYP;
+#if 0 /* SHARP mod start */
 		FMDBG("%s grp_type = %d\n", __func__, grp_type);
+#else
+		pr_info("%s grp_type = %d\n", __func__, grp_type);
+#endif /* SHARP mod end */
 	} else {
 		/* invalid data case */
+#if 0 /* SHARP mod start */
+#else
+		mutex_unlock(&radio->lock);
+#endif /* SHARP mod end */
 		return;
 	}
 	if (grp_type & 0x01)
@@ -1333,7 +1783,11 @@ void rtc6226_rds_handler(struct work_struct *worker)
 		/*  fall through */
 	case RDS_TYPE_0B:
 		addr = (radio->block[1] & PS_MASK) * NO_OF_CHARS_IN_EACH_ADD;
+#if 0 /* SHARP mod start */
 		FMDBG("%s RDS is PS\n", __func__);
+#else
+		pr_info("%s RDS is PS\n", __func__);
+#endif /* SHARP mod end */
 		if (radio->bler[3] <= CORRECTED_THREE_TO_FIVE) {
 			rtc6226_update_ps(radio, addr+0, radio->block[3] >> 8);
 			rtc6226_update_ps(radio, addr+1,
@@ -1341,7 +1795,11 @@ void rtc6226_rds_handler(struct work_struct *worker)
 		}
 		break;
 	case RDS_TYPE_2A:
+#if 0 /* SHARP mod start */
 		FMDBG("%s RDS is RT 2A group\n", __func__);
+#else
+		pr_info("%s RDS is RT 2A group\n", __func__);
+#endif /* SHARP mod end */
 		rt_blks[0] = (u8)(radio->block[2] >> 8);
 		rt_blks[1] = (u8)(radio->block[2] & 0xFF);
 		rt_blks[2] = (u8)(radio->block[3] >> 8);
@@ -1351,7 +1809,11 @@ void rtc6226_rds_handler(struct work_struct *worker)
 		rt_handler(radio, ab_flg, CNT_FOR_2A_GRP_RT, addr, rt_blks);
 		break;
 	case RDS_TYPE_2B:
+#if 0 /* SHARP mod start */
 		FMDBG("%s RDS is RT 2B group\n", __func__);
+#else
+		pr_info("%s RDS is RT 2B group\n", __func__);
+#endif /* SHARP mod end */
 		rt_blks[0] = (u8)(radio->block[3] >> 8);
 		rt_blks[1] = (u8)(radio->block[3] & 0xFF);
 		rt_blks[2] = 0;
@@ -1364,30 +1826,52 @@ void rtc6226_rds_handler(struct work_struct *worker)
 		rt_handler(radio, ab_flg, CNT_FOR_2B_GRP_RT, addr, rt_blks);
 		break;
 	case RDS_TYPE_3A:
+#if 0 /* SHARP mod start */
 		FMDBG("%s RDS is 3A group\n", __func__);
+#else
+		pr_info("%s RDS is 3A group\n", __func__);
+#endif /* SHARP mod end */
 		rtc6226_raw_rds(radio);
 		break;
 	default:
+#if 0 /* SHARP mod start */
 		FMDERR("%s Not handling the group type %d\n", __func__,
+#else
+		pr_err("%s Not handling the group type %d\n", __func__,
+#endif /* SHARP mod end */
 			grp_type);
 		break;
 	}
+#if 0 /* SHARP mod start */
 	FMDBG("%s rt_plus_carrier = %x\n", __func__, radio->rt_plus_carrier);
 	FMDBG("%s ert_carrier = %x\n", __func__, radio->ert_carrier);
+#else
+	pr_info("%s rt_plus_carrier = %x\n", __func__, radio->rt_plus_carrier);
+	pr_info("%s ert_carrier = %x\n", __func__, radio->ert_carrier);
+#endif /* SHARP mod end */
 	if (radio->rt_plus_carrier && (grp_type == radio->rt_plus_carrier))
 		rtc6226_rt_plus(radio);
 	else if (radio->ert_carrier && (grp_type == radio->ert_carrier))
 		rtc6226_buff_ert(radio);
+
+#if 0 /* SHARP mod start */
+#else
+	mutex_unlock(&radio->lock);
+#endif /* SHARP mod end */
 }
 
 /*
  * rtc6226_rds_on - switch on rds reception
  */
-int rtc6226_rds_on(struct rtc6226_device *radio)
+static int rtc6226_rds_on(struct rtc6226_device *radio)
 {
 	int retval;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter\n", __func__);
+#else
+	pr_info("%s enter\n", __func__);
+#endif /* SHARP mod end */
 	/* sysconfig */
 	radio->registers[SYSCFG] |= SYSCFG_CSR0_RDS_EN;
 	retval = rtc6226_set_register(radio, SYSCFG);
@@ -1400,7 +1884,10 @@ int rtc6226_rds_on(struct rtc6226_device *radio)
 
 int rtc6226_reset_rds_data(struct rtc6226_device *radio)
 {
+#if 0 /* SHARP mod start */
 	mutex_lock(&radio->lock);
+#else
+#endif /* SHARP mod end */
 	radio->pi = 0;
 	/* reset PS bufferes */
 	memset(radio->ps_display, 0, sizeof(radio->ps_display));
@@ -1415,7 +1902,10 @@ int rtc6226_reset_rds_data(struct rtc6226_device *radio)
 	radio->wr_index = 0;
 	radio->rd_index = 0;
 	memset(radio->buffer, 0, radio->buf_size);
+#if 0 /* SHARP mod start */
 	mutex_unlock(&radio->lock);
+#else
+#endif /* SHARP mod end */
 
 	return 0;
 }
@@ -1439,15 +1929,23 @@ int rtc6226_power_down(struct rtc6226_device *radio)
 {
 	int retval = 0;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter\n", __func__);
 
 	mutex_lock(&radio->lock);
+#else
+	pr_info("%s enter\n", __func__);
+#endif /* SHARP mod end */
 		/* stop radio */
 	retval = rtc6226_stop(radio);
 
 	//rtc6226_disable_irq(radio);
+#if 0 /* SHARP mod start */
 	mutex_unlock(&radio->lock);
 	FMDBG("%s exit %d\n", __func__, retval);
+#else
+	pr_info("%s exit %d\n", __func__, retval);
+#endif /* SHARP mod end */
 
 	return retval;
 }
@@ -1456,19 +1954,27 @@ int rtc6226_power_up(struct rtc6226_device *radio)
 {
 	int retval = 0;
 
+#if 0 /* SHARP mod start */
 	mutex_lock(&radio->lock);
 
 	FMDBG("%s enter\n", __func__);
+#else
+	pr_info("%s enter\n", __func__);
+#endif /* SHARP mod end */
 
 	/* start radio */
 	retval = rtc6226_start(radio);
 	if (retval < 0)
 		goto done;
+#if 0 /* SHARP mod start */
 	FMDBG("%s : after initialization\n", __func__);
+#else
+	pr_info("%s : after initialization\n", __func__);
+#endif /* SHARP mod end */
 
 	/* mpxconfig */
-	/* Disable Mute / De-emphasis / Volume 12 */
-	radio->registers[MPXCFG] = 0x000c |
+	/* Disable Mute / De-emphasis / Volume 15 */
+	radio->registers[MPXCFG] = 0x000F |
 		MPXCFG_CSR0_DIS_MUTE |
 		((de << 12) & MPXCFG_CSR0_DEEM);
 	retval = rtc6226_set_register(radio, MPXCFG);
@@ -1489,6 +1995,32 @@ int rtc6226_power_up(struct rtc6226_device *radio)
 	if (retval < 0)
 		goto done;
 
+	/* channel */
+	/* Top Frequency 108.0MHZ */
+	radio->registers[RADIOSEEKCFG1] = 0x2a30;
+	retval = rtc6226_set_register(radio, RADIOSEEKCFG1);
+	if (retval < 0)
+		goto done;
+
+	/* Bottom Frequency 87.5MHz*/
+	radio->registers[RADIOSEEKCFG2] = 0x222e;
+	retval = rtc6226_set_register(radio, RADIOSEEKCFG2);
+	if (retval < 0)
+		goto done;
+
+	/* Space 100KHz */
+	/* radio->registers[RADIOCFG] &= ~CHANNEL_CSR0_CHSPACE; */
+	radio->registers[RADIOCFG] = 0x0a00;
+	retval = rtc6226_set_register(radio, RADIOCFG);
+	if (retval < 0)
+		goto done;
+
+	/* Default channel 90.1Mhz */
+	radio->registers[CHANNEL] = 0x2232;
+	retval = rtc6226_set_register(radio, CHANNEL);
+	if (retval < 0)
+		goto done;
+
 	/* I2S salve */
 	radio->registers[I2SCFG] = 0x2480;
 	retval = rtc6226_set_register(radio, I2SCFG);
@@ -1498,7 +2030,11 @@ int rtc6226_power_up(struct rtc6226_device *radio)
 	/*set default rssi threshold*/
 	retval = rtc6226_set_rssi_threshold(radio, DEFAULT_RSSI_TH);
 	if (retval < 0)
+#if 0 /* SHARP mod start */
 		FMDERR("%s fail to set rssi threshold\n", __func__);
+#else
+		pr_err("%s fail to set rssi threshold\n", __func__);
+#endif /* SHARP mod end */
 
 	/* powerconfig */
 	/* Enable FM */
@@ -1507,31 +2043,67 @@ int rtc6226_power_up(struct rtc6226_device *radio)
 	if (retval < 0)
 		goto done;
 	/*wait for radio enable to complete*/
-	msleep(30);
+    msleep(100);
 	retval = rtc6226_get_all_registers(radio);
 	if (retval < 0)
 		goto done;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s : DeviceID=0x%4.4hx ChipID=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s : DeviceID=0x%4.4hx ChipID=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[DEVICEID], radio->registers[CHIPID]);
+#if 0 /* SHARP mod start */
 	FMDBG("%s : Reg2=0x%4.4hx Reg3=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s : Reg2=0x%4.4hx Reg3=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[MPXCFG], radio->registers[CHANNEL]);
+#if 0 /* SHARP mod start */
 	FMDBG("%s : Reg4=0x%4.4hx Reg5=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s : Reg4=0x%4.4hx Reg5=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[SYSCFG], radio->registers[SEEKCFG1]);
+#if 0 /* SHARP mod start */
 	FMDBG("%s : Reg6=0x%4.4hx Reg7=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s : Reg6=0x%4.4hx Reg7=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[POWERCFG], radio->registers[PADCFG]);
+#if 0 /* SHARP mod start */
 	FMDBG("%s : Reg8=0x%4.4hx Reg9=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s : Reg8=0x%4.4hx Reg9=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[8], radio->registers[9]);
+#if 0 /* SHARP mod start */
 	FMDBG("%s : regA=0x%4.4hx RegB=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s : regA=0x%4.4hx RegB=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[10], radio->registers[11]);
+#if 0 /* SHARP mod start */
 	FMDBG("%s : regC=0x%4.4hx RegD=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s : regC=0x%4.4hx RegD=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[12], radio->registers[13]);
+#if 0 /* SHARP mod start */
 	FMDBG("%s : regE=0x%4.4hx RegF=0x%4.4hx\n", __func__,
+#else
+	pr_info("%s : regE=0x%4.4hx RegF=0x%4.4hx\n", __func__,
+#endif /* SHARP mod end */
 		radio->registers[14], radio->registers[15]);
 
 done:
+#if 0 /* SHARP mod start */
 	FMDBG("%s exit %d\n", __func__, retval);
 	mutex_unlock(&radio->lock);
+#else
+	pr_info("%s exit %d\n", __func__, retval);
+#endif /* SHARP mod end */
 	return retval;
 }
 
@@ -1553,13 +2125,21 @@ static ssize_t rtc6226_fops_read(struct file *file, char __user *buffer,
 	u32 bytesused = 0;
 
 	if ((radio == NULL) || (buffer == NULL)) {
+#if 0 /* SHARP mod start */
 		FMDERR("%s radio/buffer is NULL\n", __func__);
+#else
+		pr_err("%s radio/buffer is NULL\n", __func__);
+#endif /* SHARP mod end */
 		return -ENXIO;
 	}
 
 	buf_type = count;
 	len = STD_BUF_SIZE;
+#if 0 /* SHARP mod start */
 	FMDBG("%s: requesting buffer %d\n", __func__, buf_type);
+#else
+	pr_info("%s: requesting buffer %d\n", __func__, buf_type);
+#endif /* SHARP mod end */
 
 	if ((buf_type < RTC6226_FM_BUF_MAX) && (buf_type >= 0)) {
 		data_fifo = &radio->data_buf[buf_type];
@@ -1570,20 +2150,32 @@ static ssize_t rtc6226_fops_read(struct file *file, char __user *buffer,
 			}
 		}
 	} else {
+#if 0 /* SHARP mod start */
 		FMDERR("%s invalid buffer type\n", __func__);
+#else
+		pr_err("%s invalid buffer type\n", __func__);
+#endif /* SHARP mod end */
 		return -EINVAL;
 	}
 	if (len <= STD_BUF_SIZE) {
 		bytesused = kfifo_out_locked(data_fifo, &buf_fifo[0],
 				len, &radio->buf_lock[buf_type]);
 	} else {
+#if 0 /* SHARP mod start */
 		FMDERR("%s kfifo_out_locked can not use len more than 128\n",
+#else
+		pr_err("%s kfifo_out_locked can not use len more than 128\n",
+#endif /* SHARP mod end */
 			__func__);
 		return -EINVAL;
 	}
 	retval = copy_to_user(buffer, &buf_fifo[0], bytesused);
 	if (retval > 0) {
+#if 0 /* SHARP mod start */
 		FMDERR("%s Failed to copy %d bytes data\n", __func__, retval);
+#else
+		pr_err("%s Failed to copy %d bytes data\n", __func__, retval);
+#endif /* SHARP mod end */
 		return -EAGAIN;
 	}
 	retval = bytesused;
@@ -1620,17 +2212,29 @@ int rtc6226_vidioc_g_ctrl(struct file *file, void *priv,
 	struct rtc6226_device *radio = video_drvdata(file);
 	int retval = 0;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter, ctrl->id: %x, value:%d\n", __func__,
+#else
+	pr_info("%s enter, ctrl->id: %x, value:%d\n", __func__,
+#endif /* SHARP mod end */
 		ctrl->id, ctrl->value);
 
 	mutex_lock(&radio->lock);
 
 	switch (ctrl->id) {
 	case V4L2_CID_PRIVATE_CSR0_ENABLE:
+#if 0 /* SHARP mod start */
 		FMDBG("V4L2_CID_PRIVATE_CSR0_ENABLE val=%d\n", ctrl->value);
+#else
+		pr_info("V4L2_CID_PRIVATE_CSR0_ENABLE val=%d\n", ctrl->value);
+#endif /* SHARP mod end */
 		break;
 	case V4L2_CID_PRIVATE_CSR0_DISABLE:
+#if 0 /* SHARP mod start */
 		FMDBG("V4L2_CID_PRIVATE_CSR0_DISABLE val=%d\n", ctrl->value);
+#else
+		pr_info("V4L2_CID_PRIVATE_CSR0_DISABLE val=%d\n", ctrl->value);
+#endif /* SHARP mod end */
 		break;
 	case V4L2_CID_PRIVATE_CSR0_VOLUME:
 	case V4L2_CID_AUDIO_VOLUME:
@@ -1655,12 +2259,20 @@ int rtc6226_vidioc_g_ctrl(struct file *file, void *priv,
 	case V4L2_CID_PRIVATE_RSSI:
 		rtc6226_get_all_registers(radio);
 		ctrl->value = radio->registers[RSSI] & RSSI_RSSI;
+#if 0 /* SHARP mod start */
 		FMDBG("Get V4L2_CONTROL V4L2_CID_PRIVATE_RSSI: RSSI = %d\n",
+#else
+		pr_info("Get V4L2_CONTROL V4L2_CID_PRIVATE_RSSI: RSSI = %d\n",
+#endif /* SHARP mod end */
 			radio->registers[RSSI] & RSSI_RSSI);
 		break;
 	case V4L2_CID_PRIVATE_DEVICEID:
 		ctrl->value = radio->registers[DEVICEID] & DEVICE_ID;
+#if 0 /* SHARP mod start */
 		FMDBG("Get V4L2_CID_PRIVATE_DEVICEID: DEVICEID=0x%4.4hx\n",
+#else
+		pr_info("Get V4L2_CID_PRIVATE_DEVICEID: DEVICEID=0x%4.4hx\n",
+#endif /* SHARP mod end */
 			radio->registers[DEVICEID]);
 		break;
 	case V4L2_CID_PRIVATE_RTC6226_RDSGROUP_PROC:
@@ -1671,7 +2283,11 @@ int rtc6226_vidioc_g_ctrl(struct file *file, void *priv,
 		ctrl->value = radio->rssi_th;
 		break;
 	default:
+#if 0 /* SHARP mod start */
 		FMDBG("%s in default id:%d\n", __func__, ctrl->id);
+#else
+		pr_info("%s in default id:%d\n", __func__, ctrl->id);
+#endif /* SHARP mod end */
 		retval = -EINVAL;
 	}
 
@@ -1691,14 +2307,22 @@ static int rtc6226_vidioc_dqbuf(struct file *file, void *priv,
 	int len = 0, retval = -1;
 
 	if ((radio == NULL) || (buffer == NULL)) {
+#if 0 /* SHARP mod start */
 		FMDERR("%s radio/buffer is NULL\n", __func__);
+#else
+		pr_err("%s radio/buffer is NULL\n", __func__);
+#endif /* SHARP mod end */
 		return -ENXIO;
 	}
 
 	buf_type = buffer->index;
 	buf = (u8 *)buffer->m.userptr;
 	len = buffer->length;
+#if 0 /* SHARP mod start */
 	FMDBG("%s: requesting buffer %d\n", __func__, buf_type);
+#else
+	pr_info("%s: requesting buffer %d\n", __func__, buf_type);
+#endif /* SHARP mod end */
 
 	if ((buf_type < RTC6226_FM_BUF_MAX) && (buf_type >= 0)) {
 		data_fifo = &radio->data_buf[buf_type];
@@ -1709,24 +2333,50 @@ static int rtc6226_vidioc_dqbuf(struct file *file, void *priv,
 			}
 		}
 	} else {
+#if 0 /* SHARP mod start */
 		FMDERR("%s invalid buffer type\n", __func__);
+#else
+		pr_err("%s invalid buffer type\n", __func__);
+#endif /* SHARP mod end */
 		return -EINVAL;
 	}
 	if (len <= STD_BUF_SIZE) {
 		buffer->bytesused = kfifo_out_locked(data_fifo, &buf_fifo[0],
 				len, &radio->buf_lock[buf_type]);
 	} else {
+#if 0 /* SHARP mod start */
 		FMDERR("%s kfifo_out_locked can not use len more than 128\n",
+#else
+		pr_err("%s kfifo_out_locked can not use len more than 128\n",
+#endif /* SHARP mod end */
 			__func__);
 		return -EINVAL;
 	}
 	retval = copy_to_user(buf, &buf_fifo[0], buffer->bytesused);
 	if (retval > 0) {
+#if 0 /* SHARP mod start */
 		FMDERR("%s Failed to copy %d bytes data\n", __func__, retval);
+#else
+		pr_err("%s Failed to copy %d bytes data\n", __func__, retval);
+#endif /* SHARP mod end */
 		return -EAGAIN;
 	}
 
 	return retval;
+}
+
+#define VIDIOC_PRIVATE_DQBUF _IOWR('V',BASE_VIDIOC_PRIVATE,struct v4l2_buffer)
+
+static long rtc6226_vidioc_default(struct file *file, void *fh,
+                                   bool valid_prio, unsigned int cmd, void *arg)
+{
+    switch( cmd ){
+    case VIDIOC_PRIVATE_DQBUF:
+        return rtc6226_vidioc_dqbuf( file, fh, (struct v4l2_buffer*)arg );
+    default:
+        break;
+    }
+    return -ENOIOCTLCMD;
 }
 
 static bool check_mode(struct rtc6226_device *radio)
@@ -1751,17 +2401,29 @@ static int rtc6226_disable(struct rtc6226_device *radio)
 	radio->registers[SYSCFG] &= ~SYSCFG_CSR0_STDIRQEN;
 	retval = rtc6226_set_register(radio, SYSCFG);
 	if (retval < 0) {
+#if 0 /* SHARP mod start */
 		FMDERR("%s fail to disable RDS/SCT interrupt\n", __func__);
+#else
+		pr_err("%s fail to disable RDS/SCT interrupt\n", __func__);
+#endif /* SHARP mod end */
 		goto done;
 	}
 	retval = rtc6226_power_down(radio);
 	if (retval < 0) {
+#if 0 /* SHARP mod start */
 		FMDERR("%s fail to turn off fmradio\n", __func__);
+#else
+		pr_err("%s fail to turn off fmradio\n", __func__);
+#endif /* SHARP mod end */
 		goto done;
 	}
 
 	if (radio->mode == FM_TURNING_OFF || radio->mode == FM_RECV) {
+#if 0 /* SHARP mod start */
 		FMDBG("%s: posting RTC6226_EVT_RADIO_DISABLED event\n",
+#else
+		pr_info("%s: posting RTC6226_EVT_RADIO_DISABLED event\n",
+#endif /* SHARP mod end */
 				__func__);
 		rtc6226_q_event(radio, RTC6226_EVT_RADIO_DISABLED);
 		radio->mode = FM_OFF;
@@ -1786,7 +2448,11 @@ static int rtc6226_enable(struct rtc6226_device *radio)
 		radio->registers[SYSCFG] |= SYSCFG_CSR0_STDIRQEN;
 		retval = rtc6226_set_register(radio, SYSCFG);
 		if (retval < 0) {
+#if 0 /* SHARP mod start */
 			FMDERR("%s set register fail\n", __func__);
+#else
+			pr_err("%s set register fail\n", __func__);
+#endif /* SHARP mod end */
 			goto done;
 		} else {
 			rtc6226_q_event(radio, RTC6226_EVT_RADIO_READY);
@@ -1819,14 +2485,26 @@ int rtc6226_vidioc_s_ctrl(struct file *file, void *priv,
 	struct rtc6226_device *radio = video_drvdata(file);
 	int retval = 0;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter, ctrl->id: %x, value:%d\n", __func__,
+#else
+	pr_info("%s enter, ctrl->id: %x, value:%d\n", __func__,
+#endif /* SHARP mod end */
 		ctrl->id, ctrl->value);
 
+#if 0 /* SHARP mod start */
+#else
+	mutex_lock(&radio->lock);
+#endif /* SHARP mod end */
 	switch (ctrl->id) {
 	case V4L2_CID_PRIVATE_RTC6226_STATE:
 		if (ctrl->value == FM_RECV) {
 			if (check_mode(radio)) {
+#if 0 /* SHARP mod start */
 				FMDERR("%s:fm is not in proper state\n",
+#else
+				pr_err("%s:fm is not in proper state\n",
+#endif /* SHARP mod end */
 						__func__);
 				retval = -EINVAL;
 				goto end;
@@ -1834,7 +2512,11 @@ int rtc6226_vidioc_s_ctrl(struct file *file, void *priv,
 			radio->mode = FM_RECV_TURNING_ON;
 			retval = rtc6226_enable(radio);
 			if (retval < 0) {
+#if 0 /* SHARP mod start */
 				FMDERR(
+#else
+				pr_err(
+#endif /* SHARP mod end */
 				"%s Error while enabling RECV FM %d\n",
 					__func__, retval);
 				radio->mode = FM_OFF;
@@ -1844,7 +2526,11 @@ int rtc6226_vidioc_s_ctrl(struct file *file, void *priv,
 			radio->mode = FM_TURNING_OFF;
 			retval = rtc6226_disable(radio);
 			if (retval < 0) {
+#if 0 /* SHARP mod start */
 				FMDERR("Err on disable recv FM %d\n", retval);
+#else
+				pr_err("Err on disable recv FM %d\n", retval);
+#endif /* SHARP mod end */
 				radio->mode = FM_RECV;
 				goto end;
 			}
@@ -1893,9 +2579,17 @@ int rtc6226_vidioc_s_ctrl(struct file *file, void *priv,
 	case V4L2_CID_PRIVATE_RTC6226_SIGNAL_TH:
 		retval = rtc6226_set_rssi_threshold(radio, ctrl->value);
 		if (retval < 0)
+#if 0 /* SHARP mod start */
 			FMDERR("%s fail to set rssi threshold\n", __func__);
+#else
+			pr_err("%s fail to set rssi threshold\n", __func__);
+#endif /* SHARP mod end */
 		rtc6226_get_register(radio, SEEKCFG1);
+#if 0 /* SHARP mod start */
 		FMDBG("FMRICHWAVE RSSI_TH: Dec = %d , Hexa = %x\n",
+#else
+		pr_info("FMRICHWAVE RSSI_TH: Dec = %d , Hexa = %x\n",
+#endif /* SHARP mod end */
 			radio->registers[SEEKCFG1] & 0xFF,
 			radio->registers[SEEKCFG1] & 0xFF);
 		break;
@@ -1913,7 +2607,11 @@ int rtc6226_vidioc_s_ctrl(struct file *file, void *priv,
 		if (rtc6226_is_valid_srch_mode(ctrl->value)) {
 			radio->g_search_mode = ctrl->value;
 		} else {
+#if 0 /* SHARP mod start */
 			FMDERR("%s:srch mode is not valid\n", __func__);
+#else
+			pr_err("%s:srch mode is not valid\n", __func__);
+#endif /* SHARP mod end */
 			retval = -EINVAL;
 			goto end;
 		}
@@ -1925,36 +2623,60 @@ int rtc6226_vidioc_s_ctrl(struct file *file, void *priv,
 				(ctrl->value <= MAX_DWELL_TIME)) {
 			radio->dwell_time_sec = ctrl->value;
 		} else {
+#if 0 /* SHARP mod start */
 			FMDERR(
+#else
+			pr_err(
+#endif /* SHARP mod end */
 			"%s:scandwell period is not valid\n", __func__);
 			retval = -EINVAL;
 		}
 		break;
 	case V4L2_CID_PRIVATE_CSR0_ENABLE:
+#if 0 /* SHARP mod start */
 		FMDBG("V4L2_CID_PRIVATE_CSR0_ENABLE val=%d\n",
+#else
+		pr_info("V4L2_CID_PRIVATE_CSR0_ENABLE val=%d\n",
+#endif /* SHARP mod end */
 			ctrl->value);
 		retval = rtc6226_power_up(radio);
 		/* must keep below line */
 		ctrl->value = 0;
 		break;
 	case V4L2_CID_PRIVATE_CSR0_DISABLE:
+#if 0 /* SHARP mod start */
 		FMDBG("V4L2_CID_PRIVATE_CSR0_DISABLE val=%d\n",
+#else
+		pr_info("V4L2_CID_PRIVATE_CSR0_DISABLE val=%d\n",
+#endif /* SHARP mod end */
 			ctrl->value);
 		retval = rtc6226_power_down(radio);
 		/* must keep below line */
 		ctrl->value = 0;
 		break;
 	case V4L2_CID_PRIVATE_DEVICEID:
+#if 0 /* SHARP mod start */
 		FMDBG("V4L2_CID_PRIVATE_DEVICEID val=%d\n", ctrl->value);
+#else
+		pr_info("V4L2_CID_PRIVATE_DEVICEID val=%d\n", ctrl->value);
+#endif /* SHARP mod end */
 		break;
 	case V4L2_CID_PRIVATE_CSR0_VOLUME:
 	case V4L2_CID_AUDIO_VOLUME:
+#if 0 /* SHARP mod start */
 		FMDBG("MPXCFG=0x%4.4hx POWERCFG=0x%4.4hx\n",
+#else
+		pr_info("MPXCFG=0x%4.4hx POWERCFG=0x%4.4hx\n",
+#endif /* SHARP mod end */
 		radio->registers[MPXCFG], radio->registers[POWERCFG]);
 		radio->registers[MPXCFG] &= ~MPXCFG_CSR0_VOLUME;
 		radio->registers[MPXCFG] |=
 			(ctrl->value > 15) ? 8 : ctrl->value;
+#if 0 /* SHARP mod start */
 		FMDBG("MPXCFG=0x%4.4hx POWERCFG=0x%4.4hx\n",
+#else
+		pr_info("MPXCFG=0x%4.4hx POWERCFG=0x%4.4hx\n",
+#endif /* SHARP mod end */
 		radio->registers[MPXCFG], radio->registers[POWERCFG]);
 		retval = rtc6226_set_register(radio, MPXCFG);
 		break;
@@ -1967,7 +2689,11 @@ int rtc6226_vidioc_s_ctrl(struct file *file, void *priv,
 		retval = rtc6226_set_register(radio, MPXCFG);
 		break;
 	case V4L2_CID_PRIVATE_RTC6226_SOFT_MUTE:
+#if 0 /* SHARP mod start */
 		FMDBG("V4L2_CID_PRIVATE_RTC6226_SOFT_MUTE\n");
+#else
+		pr_info("V4L2_CID_PRIVATE_RTC6226_SOFT_MUTE\n");
+#endif /* SHARP mod end */
 		if (ctrl->value == 1)
 			radio->registers[MPXCFG] &= ~MPXCFG_CSR0_DIS_SMUTE;
 		else
@@ -1975,7 +2701,11 @@ int rtc6226_vidioc_s_ctrl(struct file *file, void *priv,
 		retval = rtc6226_set_register(radio, MPXCFG);
 		break;
 	case V4L2_CID_PRIVATE_CSR0_DEEM:
+#if 0 /* SHARP mod start */
 		FMDBG("V4L2_CID_PRIVATE_CSR0_DEEM\n");
+#else
+		pr_info("V4L2_CID_PRIVATE_CSR0_DEEM\n");
+#endif /* SHARP mod end */
 		if (ctrl->value == 1)
 			radio->registers[MPXCFG] |= MPXCFG_CSR0_DEEM;
 		else
@@ -1983,11 +2713,19 @@ int rtc6226_vidioc_s_ctrl(struct file *file, void *priv,
 		retval = rtc6226_set_register(radio, MPXCFG);
 		break;
 	case V4L2_CID_PRIVATE_CSR0_BLNDADJUST:
+#if 0 /* SHARP mod start */
 		FMDBG("V4L2_CID_PRIVATE_CSR0_BLNDADJUST val=%d\n",
+#else
+		pr_info("V4L2_CID_PRIVATE_CSR0_BLNDADJUST val=%d\n",
+#endif /* SHARP mod end */
 				ctrl->value);
 		break;
 	case V4L2_CID_PRIVATE_CSR0_BAND:
+#if 0 /* SHARP mod start */
 		FMDBG(
+#else
+		pr_info(
+#endif /* SHARP mod end */
 		"V4L2_CID_PRIVATE_CSR0_BAND : FREQ_TOP=%d FREQ_BOT=%d %d\n",
 			radio->registers[RADIOSEEKCFG1],
 			radio->registers[RADIOSEEKCFG2], ctrl->value);
@@ -2012,7 +2750,11 @@ int rtc6226_vidioc_s_ctrl(struct file *file, void *priv,
 			retval = -EINVAL;
 			break;
 		}
+#if 0 /* SHARP mod start */
 		FMDBG(
+#else
+		pr_info(
+#endif /* SHARP mod end */
 		"V4L2_CID_PRIVATE_CSR0_BAND : FREQ_TOP=%d FREQ_BOT=%d %d\n",
 			radio->registers[RADIOSEEKCFG1],
 			radio->registers[RADIOSEEKCFG2], ctrl->value);
@@ -2022,7 +2764,11 @@ int rtc6226_vidioc_s_ctrl(struct file *file, void *priv,
 		break;
 	case V4L2_CID_PRIVATE_RTC6226_SPACING:
 	case V4L2_CID_PRIVATE_CSR0_CHSPACE:
+#if 0 /* SHARP mod start */
 		FMDBG("V4L2_CID_PRIVATE_CSR0_CHSPACE : FM_SPACE=%d %d\n",
+#else
+		pr_info("V4L2_CID_PRIVATE_CSR0_CHSPACE : FM_SPACE=%d %d\n",
+#endif /* SHARP mod end */
 			radio->registers[RADIOCFG], ctrl->value);
 		radio->space = ctrl->value;
 		radio->registers[RADIOCFG] &= ~CHANNEL_CSR0_CHSPACE;
@@ -2042,16 +2788,28 @@ int rtc6226_vidioc_s_ctrl(struct file *file, void *priv,
 			break;
 		}
 		radio->space = ctrl->value;
+#if 0 /* SHARP mod start */
 		FMDBG("V4L2_CID_PRIVATE_CSR0_CHSPACE : FM_SPACE=%d %d\n",
+#else
+		pr_info("V4L2_CID_PRIVATE_CSR0_CHSPACE : FM_SPACE=%d %d\n",
+#endif /* SHARP mod end */
 			radio->registers[RADIOCFG], ctrl->value);
 		retval = rtc6226_set_register(radio, RADIOCFG);
 		break;
 	case V4L2_CID_PRIVATE_CSR0_DIS_AGC:
+#if 0 /* SHARP mod start */
 		FMDBG("V4L2_CID_PRIVATE_CSR0_DIS_AGC val=%d\n",
+#else
+		pr_info("V4L2_CID_PRIVATE_CSR0_DIS_AGC val=%d\n",
+#endif /* SHARP mod end */
 			ctrl->value);
 		break;
 	case V4L2_CID_PRIVATE_RTC6226_RDSON:
+#if 0 /* SHARP mod start */
 		FMDBG(
+#else
+		pr_info(
+#endif /* SHARP mod end */
 		"V4L2_CSR0_RDS_EN:CHANNEL=0x%4.4hx SYSCFG=0x%4.4hx\n",
 			radio->registers[CHANNEL],
 			radio->registers[SYSCFG]);
@@ -2060,8 +2818,13 @@ int rtc6226_vidioc_s_ctrl(struct file *file, void *priv,
 		radio->registers[SYSCFG] &= ~SYSCFG_CSR0_RDSIRQEN;
 		radio->registers[SYSCFG] |= (ctrl->value << 15);
 		radio->registers[SYSCFG] |= (ctrl->value << 12);
+#if 0 /* SHARP mod start */
 		FMDBG
 		("V4L2_CSR0_RDS_EN : CHANNEL=0x%4.4hx SYSCFG=0x%4.4hx\n",
+#else
+		pr_info
+		("V4L2_CSR0_RDS_EN : CHANNEL=0x%4.4hx SYSCFG=0x%4.4hx\n",
+#endif /* SHARP mod end */
 			radio->registers[CHANNEL],
 			radio->registers[SYSCFG]);
 		retval = rtc6226_set_register(radio, SYSCFG);
@@ -2075,14 +2838,24 @@ int rtc6226_vidioc_s_ctrl(struct file *file, void *priv,
 		retval = rtc6226_set_register(radio, SEEKCFG1);
 		break;
 	default:
+#if 0 /* SHARP mod start */
 		FMDBG("%s id: %x in default\n", __func__, ctrl->id);
+#else
+		pr_info("%s id: %x in default\n", __func__, ctrl->id);
+#endif /* SHARP mod end */
 		retval = -EINVAL;
 		break;
 	}
 
 end:
+#if 0 /* SHARP mod start */
 	FMDBG("%s exit id: %x , ret: %d\n", __func__, ctrl->id, retval);
 
+#else
+	pr_info("%s exit id: %x , ret: %d\n", __func__, ctrl->id, retval);
+
+	mutex_unlock(&radio->lock);
+#endif /* SHARP mod end */
 	return retval;
 }
 
@@ -2111,7 +2884,13 @@ static int rtc6226_vidioc_g_tuner(struct file *file, void *priv,
 	struct rtc6226_device *radio = video_drvdata(file);
 	int retval = 0;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter\n", __func__);
+#else
+	pr_info("%s enter\n", __func__);
+
+	mutex_lock(&radio->lock);
+#endif /* SHARP mod end */
 
 	if (tuner->index != 0) {
 		retval = -EINVAL;
@@ -2133,7 +2912,11 @@ static int rtc6226_vidioc_g_tuner(struct file *file, void *priv,
 	tuner->rangelow = (radio->registers[RADIOSEEKCFG2] &
 		CHANNEL_CSR0_FREQ_BOT) * TUNE_STEP_SIZE * TUNE_PARAM;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s low:%d high:%d\n", __func__,
+#else
+	pr_info("%s low:%d high:%d\n", __func__,
+#endif /* SHARP mod end */
 		tuner->rangelow, tuner->rangehigh);
 	/* stereo indicator == stereo (instead of mono) */
 	if ((radio->registers[STATUS] & STATUS_SI) == 0)
@@ -2159,8 +2942,13 @@ static int rtc6226_vidioc_g_tuner(struct file *file, void *priv,
 	tuner->signal = (radio->registers[RSSI] & RSSI_RSSI);
 
 done:
+#if 0 /* SHARP mod start */
 	FMDBG("%s exit %d\n", __func__, retval);
+#else
+	pr_info("%s exit %d\n", __func__, retval);
 
+	mutex_unlock(&radio->lock);
+#endif /* SHARP mod end */
 	return retval;
 }
 
@@ -2176,10 +2964,20 @@ static int rtc6226_vidioc_s_tuner(struct file *file, void *priv,
 	u16 bottom_freq;
 	u16 top_freq;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s entry\n", __func__);
+#else
+	pr_info("%s entry\n", __func__);
+
+	mutex_lock(&radio->lock);
+#endif /* SHARP mod end */
 
 	if (tuner->index != 0) {
+#if 0 /* SHARP mod start */
 		FMDBG("%s index :%d\n", __func__, tuner->index);
+#else
+		pr_info("%s index :%d\n", __func__, tuner->index);
+#endif /* SHARP mod end */
 		goto done;
 	}
 
@@ -2192,7 +2990,11 @@ static int rtc6226_vidioc_s_tuner(struct file *file, void *priv,
 		radio->registers[MPXCFG] &= ~MPXCFG_CSR0_MONO; /* try stereo */
 		break;
 	default:
+#if 0 /* SHARP mod start */
 		FMDBG("%s audmode is not set\n", __func__);
+#else
+		pr_info("%s audmode is not set\n", __func__);
+#endif /* SHARP mod end */
 	}
 
 	retval = rtc6226_set_register(radio, MPXCFG);
@@ -2201,7 +3003,11 @@ static int rtc6226_vidioc_s_tuner(struct file *file, void *priv,
 	top_freq = (u16)((tuner->rangehigh / TUNE_PARAM) / TUNE_STEP_SIZE);
 	bottom_freq = (u16)((tuner->rangelow / TUNE_PARAM) / TUNE_STEP_SIZE);
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s low:%d high:%d\n", __func__,
+#else
+	pr_info("%s low:%d high:%d\n", __func__,
+#endif /* SHARP mod end */
 		bottom_freq, top_freq);
 
 	radio->registers[RADIOSEEKCFG1] = top_freq;
@@ -2209,19 +3015,32 @@ static int rtc6226_vidioc_s_tuner(struct file *file, void *priv,
 
 	retval = rtc6226_set_register(radio, RADIOSEEKCFG1);
 	if (retval < 0)
+#if 0 /* SHARP mod start */
 		FMDERR("In %s, error %d setting higher limit freq\n",
+#else
+		pr_err("In %s, error %d setting higher limit freq\n",
+#endif /* SHARP mod end */
 			__func__, retval);
 	else
 		radio->recv_conf.band_high_limit = top_freq;
 
 	retval = rtc6226_set_register(radio, RADIOSEEKCFG2);
 	if (retval < 0)
+#if 0 /* SHARP mod start */
 		FMDERR("In %s, error %d setting lower limit freq\n",
+#else
+		pr_err("In %s, error %d setting lower limit freq\n",
+#endif /* SHARP mod end */
 			__func__, retval);
 	else
 		radio->recv_conf.band_low_limit = bottom_freq;
 done:
+#if 0 /* SHARP mod start */
 	FMDBG("%s exit %d\n", __func__, retval);
+#else
+	pr_info("%s exit %d\n", __func__, retval);
+	mutex_unlock(&radio->lock);
+#endif /* SHARP mod end */
 	return retval;
 }
 
@@ -2236,17 +3055,37 @@ static int rtc6226_vidioc_g_frequency(struct file *file, void *priv,
 	int retval = 0;
 	unsigned int frq;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter freq %d\n", __func__, freq->frequency);
+#else
+	pr_info("%s enter freq %d\n", __func__, freq->frequency);
+#endif /* SHARP mod end */
 
+#if 0 /* SHARP mod start */
+#else
+	mutex_lock(&radio->lock);
+#endif /* SHARP mod end */
 	freq->type = V4L2_TUNER_RADIO;
 	retval = rtc6226_get_freq(radio, &frq);
 	freq->frequency = frq * TUNE_PARAM;
 	radio->tuned_freq_khz = frq * TUNE_STEP_SIZE;
+#if 0 /* SHARP mod start */
 	FMDBG(" %s *freq=%d, ret %d\n", __func__, freq->frequency, retval);
+#else
+	pr_info(" %s *freq=%d, ret %d\n", __func__, freq->frequency, retval);
+#endif /* SHARP mod end */
 
 	if (retval < 0)
+#if 0 /* SHARP mod start */
 		FMDERR(" %s get frequency failed with %d\n", __func__, retval);
+#else
+		pr_err(" %s get frequency failed with %d\n", __func__, retval);
+#endif /* SHARP mod end */
 
+#if 0 /* SHARP mod start */
+#else
+	mutex_unlock(&radio->lock);
+#endif /* SHARP mod end */
 	return retval;
 }
 
@@ -2261,22 +3100,42 @@ static int rtc6226_vidioc_s_frequency(struct file *file, void *priv,
 	int retval = 0;
 	u32 f = 0;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter freq = %d\n", __func__, freq->frequency);
+#else
+	pr_info("%s enter freq = %d\n", __func__, freq->frequency);
+#endif /* SHARP mod end */
 	if (unlikely(freq == NULL)) {
+#if 0 /* SHARP mod start */
 		FMDERR("%s:freq is null\n", __func__);
+#else
+		pr_err("%s:freq is null\n", __func__);
+#endif /* SHARP mod end */
 		return -EINVAL;
 	}
 	if (freq->type != V4L2_TUNER_RADIO)
 		return -EINVAL;
 	f = (freq->frequency)/TUNE_PARAM;
 
+#if 0 /* SHARP mod start */
+#else
+	mutex_lock(&radio->lock);
+#endif /* SHARP mod end */
 	radio->seek_tune_status = TUNE_PENDING;
 	retval = rtc6226_set_freq(radio, f);
 	if (retval < 0)
+#if 0 /* SHARP mod start */
 		FMDERR("%s set frequency failed with %d\n", __func__, retval);
+#else
+		pr_err("%s set frequency failed with %d\n", __func__, retval);
+#endif /* SHARP mod end */
 	else
 		radio->tuned_freq_khz = f;
 
+#if 0 /* SHARP mod start */
+#else
+	mutex_unlock(&radio->lock);
+#endif /* SHARP mod end */
 	return retval;
 }
 
@@ -2290,24 +3149,28 @@ static int rtc6226_vidioc_s_hw_freq_seek(struct file *file, void *priv,
 	struct rtc6226_device *radio = video_drvdata(file);
 	int retval = 0;
 
+#if 0 /* SHARP mod start */
 	FMDBG("%s enter\n", __func__);
+#else
+	pr_info("%s enter\n", __func__);
+#endif /* SHARP mod end */
 
 	if (file->f_flags & O_NONBLOCK)
 		return -EWOULDBLOCK;
 
+#if 0 /* SHARP mod start */
+#else
+	mutex_lock(&radio->lock);
+#endif /* SHARP mod end */
 	radio->is_search_cancelled = false;
-
-	/* Disable the rds before seek */
-	radio->registers[SYSCFG] &= ~SYSCFG_CSR0_RDS_EN;
-	retval = rtc6226_set_register(radio, SYSCFG);
-	if (retval < 0) {
-		FMDERR("%s fail to disable RDS\n", __func__);
-		return retval;
-	}
 
 	if (radio->g_search_mode == SEEK) {
 		/* seek */
+#if 0 /* SHARP mod start */
 		FMDBG("%s starting seek\n", __func__);
+#else
+		pr_info("%s starting seek\n", __func__);
+#endif /* SHARP mod end */
 		radio->seek_tune_status = SEEK_PENDING;
 		retval = rtc6226_set_seek(radio, seek->seek_upward,
 				WRAP_ENABLE);
@@ -2315,21 +3178,47 @@ static int rtc6226_vidioc_s_hw_freq_seek(struct file *file, void *priv,
 			(radio->g_search_mode == SCAN_FOR_STRONG)) {
 		/* scan */
 		if (radio->g_search_mode == SCAN_FOR_STRONG) {
+#if 0 /* SHARP mod start */
 			FMDBG("%s starting search list\n", __func__);
+#else
+			pr_info("%s starting search list\n", __func__);
+#endif /* SHARP mod end */
 			memset(&radio->srch_list, 0,
 					sizeof(struct rtc6226_srch_list_compl));
 		} else {
+#if 0 /* SHARP mod start */
 			FMDBG("%s starting scan\n", __func__);
+#else
+			pr_info("%s starting scan\n", __func__);
+#endif /* SHARP mod end */
 		}
 		rtc6226_search(radio, START_SCAN);
 	} else {
 		retval = -EINVAL;
+#if 0 /* SHARP mod start */
 		FMDERR("In %s, invalid search mode %d\n",
+#else
+		pr_err("In %s, invalid search mode %d\n",
+#endif /* SHARP mod end */
+
 				__func__, radio->g_search_mode);
 	}
+#if 0 /* SHARP mod start */
 	FMDBG("%s exit %d\n", __func__, retval);
+#else
+	pr_info("%s exit %d\n", __func__, retval);
+	mutex_unlock(&radio->lock);
+#endif /* SHARP mod end */
 	return retval;
 }
+
+#ifdef version
+static int rtc6226_vidioc_g_fmt_type_private(struct file *file, void *priv,
+						struct v4l2_format *f)
+{
+	return 0;
+}
+#endif
 
 static const struct v4l2_file_operations rtc6226_fops = {
 	.owner			= THIS_MODULE,
@@ -2358,6 +3247,8 @@ const struct v4l2_ioctl_ops rtc6226_ioctl_ops = {
 	.vidioc_s_frequency         =   rtc6226_vidioc_s_frequency,
 	.vidioc_s_hw_freq_seek      =   rtc6226_vidioc_s_hw_freq_seek,
 	.vidioc_dqbuf               =   rtc6226_vidioc_dqbuf,
+	/*.vidioc_g_fmt_type_private  =	rtc6226_vidioc_g_fmt_type_private,*/
+    .vidioc_default             =   rtc6226_vidioc_default,
 };
 
 /*
@@ -2379,7 +3270,11 @@ struct video_device rtc6226_viddev_template = {
  */
 static __init int rtc6226_init(void)
 {
+#if 0 /* SHARP mod start */
 	FMDBG(DRIVER_DESC ", Version " DRIVER_VERSION "\n");
+#else
+	pr_info(DRIVER_DESC ", Version " DRIVER_VERSION "\n");
+#endif /* SHARP mod end */
 	return rtc6226_i2c_init();
 }
 

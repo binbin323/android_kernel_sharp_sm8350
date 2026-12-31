@@ -166,10 +166,13 @@ u32 exfat_calc_chksum32(void *data, int len, u32 chksum, int type)
 void exfat_update_bh(struct buffer_head *bh, int sync)
 {
 	set_buffer_uptodate(bh);
-	mark_buffer_dirty(bh);
 
-	if (sync)
+	if (sync) {
+		mark_buffer_dirty(bh);
 		sync_dirty_buffer(bh);
+	} else {
+		mark_buffer_dirty_sync(bh);
+	}
 }
 
 int exfat_update_bhs(struct buffer_head **bhs, int nr_bhs, int sync)

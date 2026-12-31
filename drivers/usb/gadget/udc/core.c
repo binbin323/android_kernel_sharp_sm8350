@@ -49,6 +49,26 @@ static DEFINE_MUTEX(udc_lock);
 static int udc_bind_to_driver(struct usb_udc *udc,
 		struct usb_gadget_driver *driver);
 
+#ifdef CONFIG_USB_ANDROID_SHARP_CUST
+
+int shusb_qxdm_ena_flag = 0;
+int shusb_softupdate_mode_flag = 0;
+
+static int __init get_shusb_qxdm_ena_flag(char *str)
+{
+        get_option(&str, &shusb_qxdm_ena_flag);
+        return 1;
+}
+__setup("androidboot.qxdmflg=", get_shusb_qxdm_ena_flag);
+
+static int __init get_shusb_softupdate_mode_flag(char *str)
+{
+        get_option(&str, &shusb_softupdate_mode_flag);
+        return 1;
+}
+__setup("androidboot.softupdateflg=", get_shusb_softupdate_mode_flag); 
+#endif /* CONFIG_USB_ANDROID_SHARP_CUST */
+
 /* ------------------------------------------------------------------------- */
 
 /**
@@ -806,6 +826,38 @@ out:
 	return ret;
 }
 EXPORT_SYMBOL_GPL(usb_gadget_activate);
+
+#ifdef CONFIG_USB_ANDROID_SHARP_CUST
+/**
+ * usb_gadget_is_selfpowered - check if the device is selfpowered
+ * @gadget:the peripheral being checked
+ *
+ * Returns true(one) if the device is self-powered.
+ * zero if vbus is bus-powered.
+ * negative errno without support.
+ */
+int usb_gadget_is_selfpowered(struct usb_gadget *gadget)
+{
+	if (!gadget->ops->is_selfpowered)
+		return -EOPNOTSUPP;
+	return gadget->ops->is_selfpowered(gadget);
+}
+EXPORT_SYMBOL_GPL(usb_gadget_is_selfpowered);
+
+/**
+ * usb_gadget_force_fullspeed - set fullspeed.
+ * @gadget:the device being declared is fullspeed connect
+ *
+ * returns zero on success, else negative errno.
+ */
+int usb_gadget_force_fullspeed( struct usb_gadget *gadget )
+{
+	if (!gadget->ops->set_fullspeed)
+		return -EOPNOTSUPP;
+	return gadget->ops->set_fullspeed(gadget, 1);
+}
+EXPORT_SYMBOL_GPL(usb_gadget_force_fullspeed);
+#endif /* CONFIG_USB_ANDROID_SHARP_CUST */
 
 #ifdef CONFIG_USB_FUNC_WAKEUP_SUPPORTED
 int usb_gadget_func_wakeup(struct usb_gadget *gadget, int interface_id)

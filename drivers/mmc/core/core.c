@@ -51,9 +51,28 @@
 #include "sd_ops.h"
 #include "sdio_ops.h"
 
+#if defined(CONFIG_SHARP_MMC) && defined(CONFIG_ANDROID_ENGINEERING)
+static int sh_mmc_debug_mask = 0;
+module_param_named(sh_debug_mask, sh_mmc_debug_mask, int, S_IRUGO | S_IWUSR | S_IWGRP);
+MODULE_PARM_DESC(sh_debug_mask, "MMC/SD cards tests param");
+static int sh_mmc_time_debug_mask = 0;
+module_param_named(sh_time_debug_mask, sh_mmc_time_debug_mask, int, S_IRUGO | S_IWUSR | S_IWGRP);
+MODULE_PARM_DESC(sh_time_debug_mask, "MMC/SD cards tests param2");
+static int sh_mmc_clk_debug_mask = 0;
+module_param_named(sh_clk_debug_mask, sh_mmc_clk_debug_mask, int, S_IRUGO | S_IWUSR | S_IWGRP);
+MODULE_PARM_DESC(sh_clk_debug_mask, "MMC/SD cards tests param3");
+#endif /* CONFIG_SHARP_MMC && CONFIG_ANDROID_ENGINEERING */
+
 /* The max erase timeout, used when host->max_busy_timeout isn't specified */
 #define MMC_ERASE_TIMEOUT_MS	(60 * 1000) /* 60 s */
 #define SD_DISCARD_TIMEOUT_MS	(250)
+
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+char mmc_sd_card_type[8] = "UNKN";
+char mmc_sd_clk_mode[8] = "UNKN";
+module_param_string(mmc_sd_card_type, mmc_sd_card_type, 8, S_IRUGO);
+module_param_string(mmc_sd_clk_mode, mmc_sd_clk_mode, 8, S_IRUGO);
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
 
 static const unsigned freqs[] = { 400000, 300000, 200000, 100000 };
 
@@ -941,6 +960,16 @@ void mmc_request_done(struct mmc_host *host, struct mmc_request *mrq)
 {
 	struct mmc_command *cmd = mrq->cmd;
 	int err = cmd->error;
+
+#if defined(CONFIG_SHARP_MMC) && defined(CONFIG_ANDROID_ENGINEERING)
+	struct mmc_card *card = host->card;
+	long   proc_time = 0;
+
+	if (host->clk_scaling.enable)
+		proc_time = (long)ktime_to_us(ktime_sub(ktime_get(),
+								host->clk_scaling.start_busy));
+#endif /* CONFIG_SHARP_MMC && CONFIG_ANDROID_ENGINEERING */
+
 #if defined(CONFIG_SDC_QTI)
 	if (host->clk_scaling.is_busy_started)
 		mmc_clk_scaling_stop_busy(host, true);
@@ -994,10 +1023,41 @@ void mmc_request_done(struct mmc_host *host, struct mmc_request *mrq)
 			cmd->resp[0], cmd->resp[1],
 			cmd->resp[2], cmd->resp[3]);
 
+#if defined(CONFIG_SHARP_MMC) && defined(CONFIG_ANDROID_ENGINEERING)
+		if (sh_mmc_debug_mask && card &&
+			((card)->type == ((sh_mmc_debug_mask&0xF)-1)) &&
+			((sh_mmc_debug_mask&0xF0)==0x10))
+			pr_info("mmc-shlog : %s: req done (CMD%u): %d: %08x %08x %08x %08x\n",
+				mmc_hostname(host), cmd->opcode, err,
+				cmd->resp[0], cmd->resp[1],
+				cmd->resp[2], cmd->resp[3]);
+
+		if (sh_mmc_time_debug_mask && card &&
+			((card)->type == (sh_mmc_time_debug_mask-1))) {
+			if (mrq->data)
+				pr_info("mmc-shlog : (done) (CMD%u),%d,%d,%ld\n",
+					mrq->cmd->opcode,
+					((mrq->cmd->arg)/((mmc_card_blockaddr(card)) ?
+						1 : mrq->data->blksz)),
+					mrq->data->blocks, proc_time);
+			else
+				pr_info("mmc-shlog : (done) (CMD%u),%d,%d,%ld\n",
+					cmd->opcode, cmd->arg, cmd->flags, proc_time );
+		}
+#endif /* CONFIG_SHARP_MMC && CONFIG_ANDROID_ENGINEERING */
+
 		if (mrq->data) {
 			pr_debug("%s:     %d bytes transferred: %d\n",
 				mmc_hostname(host),
 				mrq->data->bytes_xfered, mrq->data->error);
+#if defined(CONFIG_SHARP_MMC) && defined(CONFIG_ANDROID_ENGINEERING)
+			if (sh_mmc_debug_mask && card &&
+				((card)->type == ((sh_mmc_debug_mask&0xF)-1)) &&
+				((sh_mmc_debug_mask&0xF0)==0x10))
+				pr_info("mmc-shlog : %s:     %d bytes transferred: %d\n",
+					mmc_hostname(host),
+					mrq->data->bytes_xfered, mrq->data->error);
+#endif /* CONFIG_SHARP_MMC && CONFIG_ANDROID_ENGINEERING */
 		}
 
 		if (mrq->stop) {
@@ -1006,6 +1066,16 @@ void mmc_request_done(struct mmc_host *host, struct mmc_request *mrq)
 				mrq->stop->error,
 				mrq->stop->resp[0], mrq->stop->resp[1],
 				mrq->stop->resp[2], mrq->stop->resp[3]);
+#if defined(CONFIG_SHARP_MMC) && defined(CONFIG_ANDROID_ENGINEERING)
+			if (sh_mmc_debug_mask && card &&
+				((card)->type == ((sh_mmc_debug_mask&0xF)-1)) &&
+				((sh_mmc_debug_mask&0xF0)==0x10))
+				pr_info("mmc-shlog : %s: stop (CMD%u): %d: %08x %08x %08x %08x\n",
+					mmc_hostname(host), mrq->stop->opcode,
+					mrq->stop->error,
+					mrq->stop->resp[0], mrq->stop->resp[1],
+					mrq->stop->resp[2], mrq->stop->resp[3]);
+#endif /* CONFIG_SHARP_MMC && CONFIG_ANDROID_ENGINEERING */
 		}
 	}
 	/*
@@ -1069,16 +1139,35 @@ static void __mmc_start_request(struct mmc_host *host, struct mmc_request *mrq)
 static void mmc_mrq_pr_debug(struct mmc_host *host, struct mmc_request *mrq,
 			     bool cqe)
 {
+#if defined(CONFIG_SHARP_MMC) && defined(CONFIG_ANDROID_ENGINEERING)
+	struct mmc_card *card = host->card;
+#endif /* CONFIG_SHARP_MMC && CONFIG_ANDROID_ENGINEERING */
 	if (mrq->sbc) {
 		pr_debug("<%s: starting CMD%u arg %08x flags %08x>\n",
 			 mmc_hostname(host), mrq->sbc->opcode,
 			 mrq->sbc->arg, mrq->sbc->flags);
+#if defined(CONFIG_SHARP_MMC) && defined(CONFIG_ANDROID_ENGINEERING)
+		if (sh_mmc_debug_mask && card &&
+			((card)->type == ((sh_mmc_debug_mask&0xF)-1)) &&
+			((sh_mmc_debug_mask&0xF0)==0x10))
+			pr_info("mmc-shlog :<%s: starting (CMD%u) arg %08x flags %08x>\n",
+				 mmc_hostname(host), mrq->sbc->opcode,
+				 mrq->sbc->arg, mrq->sbc->flags);
+#endif /* CONFIG_SHARP_MMC && CONFIG_ANDROID_ENGINEERING */
 	}
 
 	if (mrq->cmd) {
 		pr_debug("%s: starting %sCMD%u arg %08x flags %08x\n",
 			 mmc_hostname(host), cqe ? "CQE direct " : "",
 			 mrq->cmd->opcode, mrq->cmd->arg, mrq->cmd->flags);
+#if defined(CONFIG_SHARP_MMC) && defined(CONFIG_ANDROID_ENGINEERING)
+		if (sh_mmc_debug_mask && card &&
+			((card)->type == ((sh_mmc_debug_mask&0xF)-1)) &&
+			((sh_mmc_debug_mask&0xF0)==0x10))
+			pr_info("mmc-shlog : %s: starting (CMD%u) arg %08x flags %08x\n",
+				 mmc_hostname(host), mrq->cmd->opcode, mrq->cmd->arg,
+				 mrq->cmd->flags);
+#endif /* CONFIG_SHARP_MMC && CONFIG_ANDROID_ENGINEERING */
 	} else if (cqe) {
 		pr_debug("%s: starting CQE transfer for tag %d blkaddr %u\n",
 			 mmc_hostname(host), mrq->tag, mrq->data->blk_addr);
@@ -1091,12 +1180,37 @@ static void mmc_mrq_pr_debug(struct mmc_host *host, struct mmc_request *mrq,
 			mrq->data->blocks, mrq->data->flags,
 			mrq->data->timeout_ns / 1000000,
 			mrq->data->timeout_clks);
+#if defined(CONFIG_SHARP_MMC) && defined(CONFIG_ANDROID_ENGINEERING)
+		if (sh_mmc_debug_mask && card &&
+			((card)->type == ((sh_mmc_debug_mask & 0xF)-1)))
+			pr_info("mmc-shlog : (CMD%u),%d,%d\n",
+				mrq->cmd->opcode,
+				((mrq->cmd->arg)/((mmc_card_blockaddr(card)) ?
+					1 : mrq->data->blksz)),
+				mrq->data->blocks );
+#endif /* CONFIG_SHARP_MMC && CONFIG_ANDROID_ENGINEERING */
 	}
+#if defined(CONFIG_SHARP_MMC) && defined(CONFIG_ANDROID_ENGINEERING)
+	else {
+		if (sh_mmc_debug_mask && card &&
+			((card)->type == ((sh_mmc_debug_mask & 0xF)-1)))
+			pr_info("mmc-shlog : (CMD%u),%d,%d\n",
+				mrq->cmd->opcode, mrq->cmd->arg, mrq->cmd->flags);
+	}
+#endif /* CONFIG_SHARP_MMC && CONFIG_ANDROID_ENGINEERING */
 
 	if (mrq->stop) {
 		pr_debug("%s:     CMD%u arg %08x flags %08x\n",
 			 mmc_hostname(host), mrq->stop->opcode,
 			 mrq->stop->arg, mrq->stop->flags);
+#if defined(CONFIG_SHARP_MMC) && defined(CONFIG_ANDROID_ENGINEERING)
+		if (sh_mmc_debug_mask && card &&
+			((card)->type == ((sh_mmc_debug_mask&0xF)-1)) &&
+			((sh_mmc_debug_mask&0xF0)==0x10))
+			pr_info("mmc-shlog : %s:   stop (CMD%u) arg %08x flags %08x\n",
+				 mmc_hostname(host), mrq->stop->opcode,
+				 mrq->stop->arg, mrq->stop->flags);
+#endif /* CONFIG_SHARP_MMC && CONFIG_ANDROID_ENGINEERING */
 	}
 }
 
@@ -1207,6 +1321,9 @@ static int __mmc_start_req(struct mmc_host *host, struct mmc_request *mrq)
 void mmc_wait_for_req_done(struct mmc_host *host, struct mmc_request *mrq)
 {
 	struct mmc_command *cmd;
+#if defined(CONFIG_SHARP_MMC) && defined(CONFIG_ANDROID_ENGINEERING)
+	struct mmc_card *card = host->card;
+#endif /* CONFIG_SHARP_MMC && CONFIG_ANDROID_ENGINEERING */
 
 	while (1) {
 		wait_for_completion(&mrq->completion);
@@ -1238,6 +1355,13 @@ void mmc_wait_for_req_done(struct mmc_host *host, struct mmc_request *mrq)
 
 		pr_debug("%s: req failed (CMD%u): %d, retrying...\n",
 			 mmc_hostname(host), cmd->opcode, cmd->error);
+#if defined(CONFIG_SHARP_MMC) && defined(CONFIG_ANDROID_ENGINEERING)
+		if (sh_mmc_debug_mask && card &&
+			((card)->type == ((sh_mmc_debug_mask&0xF)-1)) &&
+			((sh_mmc_debug_mask&0xF0)==0x10))
+			pr_info("mmc-shlog : %s: req failed (CMD%u): %d, retrying...%d\n",
+				mmc_hostname(host), cmd->opcode, cmd->error, cmd->retries);
+#endif /* CONFIG_SHARP_MMC && CONFIG_ANDROID_ENGINEERING */
 		cmd->retries--;
 		cmd->error = 0;
 		__mmc_start_request(host, mrq);
@@ -1757,6 +1881,15 @@ static inline void mmc_set_ios(struct mmc_host *host)
 		 mmc_hostname(host), ios->clock, ios->bus_mode,
 		 ios->power_mode, ios->chip_select, ios->vdd,
 		 1 << ios->bus_width, ios->timing);
+
+#if defined(CONFIG_SHARP_MMC) && defined(CONFIG_ANDROID_ENGINEERING)
+	if (sh_mmc_clk_debug_mask)
+		pr_info("mmc-shlog : %s: clock %uHz busmode %u powermode %u cs %u Vdd %u "
+			"width %u timing %u\n",
+			 mmc_hostname(host), ios->clock, ios->bus_mode,
+			ios->power_mode, ios->chip_select, ios->vdd,
+			1 << ios->bus_width, ios->timing);
+#endif /* CONFIG_SHARP_MMC && CONFIG_ANDROID_ENGINEERING */
 
 	host->ops->set_ios(host, ios);
 }

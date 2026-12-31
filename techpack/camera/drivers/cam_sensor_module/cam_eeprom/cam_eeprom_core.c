@@ -58,10 +58,19 @@ static int cam_eeprom_read_memory(struct cam_eeprom_ctrl_t *e_ctrl,
 		if (emap[j].page.valid_size) {
 			i2c_reg_settings.addr_type = emap[j].page.addr_type;
 			i2c_reg_settings.data_type = emap[j].page.data_type;
+/* SHLOCAL_CAMERA_DRIVERS-> */
+			i2c_reg_settings.delay = emap[j].page.sw_delay_msec;
+/* SHLOCAL_CAMERA_DRIVERS<- */
 			i2c_reg_settings.size = 1;
 			i2c_reg_array.reg_addr = emap[j].page.addr;
 			i2c_reg_array.reg_data = emap[j].page.data;
+/* SHLOCAL_CAMERA_DRIVERS-> */
+#if 0
 			i2c_reg_array.delay = emap[j].page.delay;
+#else
+			i2c_reg_array.delay = emap[j].page.hw_delay_usec;
+#endif
+/* SHLOCAL_CAMERA_DRIVERS<- */
 			i2c_reg_settings.reg_setting = &i2c_reg_array;
 			rc = camera_io_dev_write(&e_ctrl->io_master_info,
 				&i2c_reg_settings);
@@ -75,10 +84,19 @@ static int cam_eeprom_read_memory(struct cam_eeprom_ctrl_t *e_ctrl,
 		if (emap[j].pageen.valid_size) {
 			i2c_reg_settings.addr_type = emap[j].pageen.addr_type;
 			i2c_reg_settings.data_type = emap[j].pageen.data_type;
+/* SHLOCAL_CAMERA_DRIVERS-> */
+			i2c_reg_settings.delay = emap[j].pageen.sw_delay_msec;
+/* SHLOCAL_CAMERA_DRIVERS<- */
 			i2c_reg_settings.size = 1;
 			i2c_reg_array.reg_addr = emap[j].pageen.addr;
 			i2c_reg_array.reg_data = emap[j].pageen.data;
+/* SHLOCAL_CAMERA_DRIVERS-> */
+#if 0
 			i2c_reg_array.delay = emap[j].pageen.delay;
+#else
+			i2c_reg_array.delay = emap[j].pageen.hw_delay_usec;
+#endif
+/* SHLOCAL_CAMERA_DRIVERS<- */
 			i2c_reg_settings.reg_setting = &i2c_reg_array;
 			rc = camera_io_dev_write(&e_ctrl->io_master_info,
 				&i2c_reg_settings);
@@ -94,7 +112,13 @@ static int cam_eeprom_read_memory(struct cam_eeprom_ctrl_t *e_ctrl,
 				emap[j].poll.addr, emap[j].poll.data,
 				0, emap[j].poll.addr_type,
 				emap[j].poll.data_type,
+/* SHLOCAL_CAMERA_DRIVERS-> */
+#if 0
 				emap[j].poll.delay);
+#else
+				emap[j].poll.sw_delay_msec);
+#endif
+/* SHLOCAL_CAMERA_DRIVERS<- */
 			if (rc) {
 				CAM_ERR(CAM_EEPROM, "poll failed rc %d",
 					rc);
@@ -119,10 +143,19 @@ static int cam_eeprom_read_memory(struct cam_eeprom_ctrl_t *e_ctrl,
 		if (emap[j].pageen.valid_size) {
 			i2c_reg_settings.addr_type = emap[j].pageen.addr_type;
 			i2c_reg_settings.data_type = emap[j].pageen.data_type;
+/* SHLOCAL_CAMERA_DRIVERS-> */
+			i2c_reg_settings.delay = emap[j].pageen.sw_delay_msec;
+/* SHLOCAL_CAMERA_DRIVERS<- */
 			i2c_reg_settings.size = 1;
 			i2c_reg_array.reg_addr = emap[j].pageen.addr;
 			i2c_reg_array.reg_data = 0;
+/* SHLOCAL_CAMERA_DRIVERS-> */
+#if 0
 			i2c_reg_array.delay = emap[j].pageen.delay;
+#else
+			i2c_reg_array.delay = emap[j].pageen.hw_delay_usec;
+#endif
+/* SHLOCAL_CAMERA_DRIVERS<- */
 			i2c_reg_settings.reg_setting = &i2c_reg_array;
 			rc = camera_io_dev_write(&e_ctrl->io_master_info,
 				&i2c_reg_settings);
@@ -524,9 +557,23 @@ static int32_t cam_eeprom_parse_memory_map(
 			 * be applicable to only one of them as only one of
 			 * them will have valid_size set to >= 1.
 			 */
+/* SHLOCAL_CAMERA_DRIVERS-> */
+#if 0
 			map[*num_map - 1].mem.delay = i2c_uncond_wait->delay;
 			map[*num_map - 1].page.delay = i2c_uncond_wait->delay;
 			map[*num_map - 1].pageen.delay = i2c_uncond_wait->delay;
+#else
+		if (generic_op_code == CAMERA_SENSOR_WAIT_OP_HW_UCND) {
+			map[*num_map - 1].mem.hw_delay_usec = i2c_uncond_wait->delay;
+			map[*num_map - 1].page.hw_delay_usec = i2c_uncond_wait->delay;
+			map[*num_map - 1].pageen.hw_delay_usec = i2c_uncond_wait->delay;
+		} else if (generic_op_code == CAMERA_SENSOR_WAIT_OP_SW_UCND) {
+			map[*num_map - 1].mem.sw_delay_msec = i2c_uncond_wait->delay;
+			map[*num_map - 1].page.sw_delay_msec = i2c_uncond_wait->delay;
+			map[*num_map - 1].pageen.sw_delay_msec = i2c_uncond_wait->delay;
+		}
+#endif
+/* SHLOCAL_CAMERA_DRIVERS<- */
 		} else if (generic_op_code ==
 			CAMERA_SENSOR_WAIT_OP_COND) {
 			i2c_poll = (struct cam_cmd_conditional_wait *)cmd_buf;
@@ -537,7 +584,13 @@ static int32_t cam_eeprom_parse_memory_map(
 			map[*num_map].poll.addr_type = i2c_poll->addr_type;
 			map[*num_map].poll.data = i2c_poll->reg_data;
 			map[*num_map].poll.data_type = i2c_poll->data_type;
+/* SHLOCAL_CAMERA_DRIVERS-> */
+#if 0
 			map[*num_map].poll.delay = i2c_poll->timeout;
+#else
+			map[*num_map].poll.sw_delay_msec = i2c_poll->timeout;
+#endif
+/* SHLOCAL_CAMERA_DRIVERS<- */
 			map[*num_map].poll.valid_size = 1;
 		}
 		cmd_buf += cmd_length_in_bytes / sizeof(int32_t);

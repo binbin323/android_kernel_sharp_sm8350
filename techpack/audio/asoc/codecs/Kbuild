@@ -263,6 +263,9 @@ ifeq ($(KERNEL_BUILD), 1)
 	obj-y	+= bolero/
 	obj-y	+= wsa883x/
 	obj-y	+= rouleur/
+# SH_AUDIO_DRIVER -> A-001
+	obj-y	+= cs35l41/
+# SH_AUDIO_DRIVER <- A-001
 endif
 # Module information used by KBuild framework
 obj-$(CONFIG_WCD9XXX_CODEC_CORE) += wcd_core_dlkm.o

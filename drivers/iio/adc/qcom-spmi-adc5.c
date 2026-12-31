@@ -521,6 +521,12 @@ static int adc5_do_conversion(struct adc5_chip *adc,
 	}
 
 	ret = adc5_read_voltage_data(adc, data_volt);
+#ifdef CONFIG_BATTERY_SHARP
+	if (ret)
+	{
+		pr_err("ADC voltage_data configure failed with %d\n", ret);
+	}
+#endif /* CONFIG_BATTERY_SHARP */
 unlock:
 	mutex_unlock(&adc->lock);
 
@@ -588,7 +594,12 @@ static int adc7_do_conversion(struct adc5_chip *adc,
 	}
 
 	ret = adc5_read_voltage_data(adc, data_volt);
-
+#ifdef CONFIG_BATTERY_SHARP
+	if (ret)
+	{
+		pr_err("ADC voltage_data configure failed with %d\n", ret);
+	}
+#endif /* CONFIG_BATTERY_SHARP */
 unlock:
 	mutex_unlock(&adc->lock);
 

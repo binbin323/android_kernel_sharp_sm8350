@@ -203,6 +203,13 @@ int dwc3_gadget_resize_tx_fifos(struct dwc3 *dwc, struct dwc3_ep *dep)
 	if (!dwc->needs_fifo_resize || !dwc->tx_fifo_size)
 		return 0;
 
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	if (dep->endpoint.desc == NULL) {
+		dev_err(dwc->dev, "%s: endpoint(%d) descriptor is NULL\n", __func__, dep->number);
+		return 0;
+	}
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
+
 	/* resize IN endpoints excepts ep0 */
 	if (!usb_endpoint_dir_in(dep->endpoint.desc) || dep->number <= 1)
 		return 0;
@@ -864,6 +871,21 @@ static void dwc3_remove_requests(struct dwc3 *dwc, struct dwc3_ep *dep)
 
 	dbg_log_string("DONE for %s(%d)", dep->name, dep->number);
 }
+
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+void dwc3_gadget_ep_fifo_flush(struct usb_ep *ep)
+{
+	unsigned long	flags;
+	struct dwc3_ep	*dep = to_dwc3_ep(ep);
+	struct dwc3		*dwc = dep->dwc;
+
+	spin_lock_irqsave(&dwc->lock, flags);
+	dwc3_remove_requests(dwc, dep);
+	spin_unlock_irqrestore(&dwc->lock, flags);
+
+	dev_dbg(dwc->dev, "%s: all requests removed:%s\n", __func__, dep->name);
+}
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 
 /**
  * __dwc3_gadget_ep_disable - disables a hw endpoint
@@ -2041,6 +2063,10 @@ static const struct usb_ep_ops dwc3_gadget_ep_ops = {
 	.dequeue	= dwc3_gadget_ep_dequeue,
 	.set_halt	= dwc3_gadget_ep_set_halt,
 	.set_wedge	= dwc3_gadget_ep_set_wedge,
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	/* Bug fix for MSC Tests failure : Command Set Test - Device Configured */
+	.fifo_flush	= dwc3_gadget_ep_fifo_flush,
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 };
 
 /* -------------------------------------------------------------------------- */
@@ -2365,12 +2391,23 @@ static int dwc3_gadget_run_stop(struct dwc3 *dwc, int is_on, int suspend)
 		reg1 = dwc3_readl(dwc->regs, DWC3_DCFG);
 		reg1 &= ~(DWC3_DCFG_SPEED_MASK);
 
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+		if (dwc->fs_connect_enable){
+			reg1 |= DWC3_DCFG_FULLSPEED;
+		}else if (dwc->maximum_speed == USB_SPEED_SUPER_PLUS){
+			reg1 |= DWC3_DCFG_SUPERSPEED_PLUS;
+		}else if (dwc->maximum_speed == USB_SPEED_HIGH)
+			reg1 |= DWC3_DCFG_HIGHSPEED;
+		else
+			reg1 |= DWC3_DCFG_SUPERSPEED;
+#else /* CONFIG_USB_DWC3_SHARP_CUST */
 		if (dwc->maximum_speed == USB_SPEED_SUPER_PLUS)
 			reg1 |= DWC3_DCFG_SUPERSPEED_PLUS;
 		else if (dwc->maximum_speed == USB_SPEED_HIGH)
 			reg1 |= DWC3_DCFG_HIGHSPEED;
 		else
 			reg1 |= DWC3_DCFG_SUPERSPEED;
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 		dwc3_writel(dwc->regs, DWC3_DCFG, reg1);
 
 		reg |= DWC3_DCTL_RUN_STOP;
@@ -2976,6 +3013,32 @@ static void __maybe_unused dwc3_gadget_set_speed(struct usb_gadget *g,
 	spin_unlock_irqrestore(&dwc->lock, flags);
 }
 
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+int dwc3_gadget_set_fullspeed_connect(struct usb_gadget *g,
+		unsigned long enable)
+{
+	struct dwc3		*dwc = gadget_to_dwc(g);
+
+	if (!dwc)
+		return -ENODEV;
+
+	if (enable != 0 && enable != 1)
+		return -EINVAL;
+
+	dev_info(dwc->dev, "set_fullspeed_connect %d\n", (int)enable);
+	dwc->fs_connect_enable = enable;
+
+	return 0;
+}
+
+static int dwc3_gadget_is_selfpowered(struct usb_gadget *g)
+{
+	if(!g)
+		return -ENODEV;
+	return g->is_selfpowered;
+}
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
+
 static const struct usb_gadget_ops dwc3_gadget_ops = {
 	.get_frame		= dwc3_gadget_get_frame,
 	.wakeup			= dwc3_gadget_wakeup,
@@ -2989,6 +3052,10 @@ static const struct usb_gadget_ops dwc3_gadget_ops = {
 	.udc_start		= dwc3_gadget_start,
 	.udc_stop		= dwc3_gadget_stop,
 	.get_config_params	= dwc3_gadget_config_params,
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	.set_fullspeed		= dwc3_gadget_set_fullspeed_connect,
+	.is_selfpowered 	= dwc3_gadget_is_selfpowered,
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 };
 
 /* -------------------------------------------------------------------------- */
@@ -3434,6 +3501,12 @@ static void dwc3_endpoint_interrupt(struct dwc3 *dwc,
 	}
 
 	dep->dbg_ep_events.total++;
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	if (dep->endpoint.desc == NULL) {
+		dev_err(dwc->dev, "%s: endpoint descriptor is NULL\n", __func__);
+		return;
+	}
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 
 	switch (event->endpoint_event) {
 	case DWC3_DEPEVT_XFERINPROGRESS:
@@ -4368,6 +4441,42 @@ out:
 	return irq;
 }
 
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+static ssize_t show_usb_state(struct device *dev, struct device_attribute *attr,
+		char *buf)
+{
+	size_t i = 0;
+	struct dwc3 *dwc = container_of(dev, struct dwc3, gadget.dev);
+	char *state[] ={
+		[USB_STATE_NOTATTACHED] = "USB_STATE_NOTATTACHED",
+		[USB_STATE_ATTACHED] = "USB_STATE_ATTACHED",
+		[USB_STATE_POWERED] = "USB_STATE_POWERED",
+		[USB_STATE_RECONNECTING] = "USB_STATE_RECONNECTING",
+		[USB_STATE_UNAUTHENTICATED] = "USB_STATE_UNAUTHENTICATED",
+		[USB_STATE_DEFAULT] = "USB_STATE_DEFAULT",
+		[USB_STATE_ADDRESS] = "USB_STATE_ADDRESS",
+		[USB_STATE_CONFIGURED] = "USB_STATE_CONFIGURED",
+		[USB_STATE_SUSPENDED] = "USB_STATE_SUSPENDED",
+	};
+
+	if (NULL == buf)
+		return -EINVAL;
+
+	if (NULL == dwc)
+		return -ENODEV;
+
+	if (dwc->gadget.state < 0 || dwc->gadget.state >= ARRAY_SIZE(state)) {
+		return scnprintf(buf, PAGE_SIZE, "UNKNOWN\n");
+	}
+
+	i = scnprintf(buf, PAGE_SIZE, "%s\n", state[dwc->gadget.state]);
+
+	return i;
+}
+
+static DEVICE_ATTR(usb_state, S_IRUSR, show_usb_state, 0);
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
+
 /**
  * dwc3_gadget_init - initializes gadget related registers
  * @dwc: pointer to our controller context structure
@@ -4456,6 +4565,9 @@ int dwc3_gadget_init(struct dwc3 *dwc)
 		goto err4;
 	}
 
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	device_create_file(&dwc->gadget.dev, &dev_attr_usb_state);
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 	return 0;
 
 err4:
@@ -4480,6 +4592,9 @@ err0:
 
 void dwc3_gadget_exit(struct dwc3 *dwc)
 {
+#ifdef CONFIG_USB_DWC3_SHARP_CUST
+	device_remove_file(&dwc->gadget.dev, &dev_attr_usb_state);
+#endif /* CONFIG_USB_DWC3_SHARP_CUST */
 	usb_del_gadget_udc(&dwc->gadget);
 	dwc3_gadget_free_endpoints(dwc);
 	dma_free_coherent(dwc->sysdev, DWC3_BOUNCE_SIZE, dwc->bounce,

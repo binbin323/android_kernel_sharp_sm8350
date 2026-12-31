@@ -133,6 +133,9 @@ struct msm_kms_funcs {
 	/* topology dsc information */
 	int (*get_dsc_count)(const struct msm_kms *kms,
 			u32 hdisplay, u32 *num_dsc);
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+	int (*set_mfr)(const struct msm_kms *kms, int mfr);
+#endif /* CONFIG_SHARP_DISPLAY */
 };
 
 struct msm_kms {

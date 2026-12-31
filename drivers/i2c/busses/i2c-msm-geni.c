@@ -24,6 +24,7 @@
 #include <linux/pinctrl/consumer.h>
 #include <linux/slab.h>
 #include <soc/qcom/boot_stats.h>
+#include "sh_i2c_util.h"
 
 #define SE_I2C_TX_TRANS_LEN		(0x26C)
 #define SE_I2C_RX_TRANS_LEN		(0x270)
@@ -77,6 +78,17 @@
 #define I2C_TIMEOUT_MIN_USEC	500000
 
 #define MAX_SE	20
+
+#if defined(CONFIG_SHARP_I2C_XFER_RETRY)
+#define I2C_XFER_RETRY_MAX 2
+#define I2C_XFER_RETRY_DELAY 30
+#endif	/* defined(CONFIG_SHARP_I2C_XFER_RETRY) */
+
+#if defined(CONFIG_SHARP_I2C_EXPAND_DEBUG_FUNCTION)
+int sh_debug_i2c = SH_LOG_NONE;
+module_param_named(sh_debug_i2c, sh_debug_i2c,
+		   int, S_IRUGO | S_IWUSR | S_IWGRP);
+#endif	/* defined(CONFIG_SHARP_I2C_EXPAND_DEBUG_FUNCTION) */
 
 enum i2c_se_mode {
 	UNINITIALIZED,
@@ -183,6 +195,8 @@ static int geni_i2c_clk_map_idx(struct geni_i2c_dev *gi2c)
 	bool clk_map_present = false;
 	struct geni_i2c_clk_fld *itr = geni_i2c_clk_map;
 
+	SH_I2CLOG_DEBUG(SH_LOG_TRACE_L, gi2c->dev, "start\n");
+
 	for (i = 0; i < ARRAY_SIZE(geni_i2c_clk_map); i++, itr++) {
 		if (itr->clk_freq_out == gi2c->i2c_rsc.clk_freq_out) {
 			clk_map_present = true;
@@ -195,12 +209,15 @@ static int geni_i2c_clk_map_idx(struct geni_i2c_dev *gi2c)
 	else
 		ret = -EINVAL;
 
+	SH_I2CLOG_DEBUG(SH_LOG_TRACE_L, gi2c->dev, "end(idx:%d, ret:%d)\n", gi2c->clk_fld_idx, ret);
 	return ret;
 }
 
 static inline void qcom_geni_i2c_conf(struct geni_i2c_dev *gi2c, int dfs)
 {
 	struct geni_i2c_clk_fld *itr = geni_i2c_clk_map + gi2c->clk_fld_idx;
+
+	SH_I2CLOG_DEBUG(SH_LOG_TRACE_M, gi2c->dev, "start\n");
 
 	geni_write_reg(dfs, gi2c->base, SE_GENI_CLK_SEL);
 
@@ -212,6 +229,7 @@ static inline void qcom_geni_i2c_conf(struct geni_i2c_dev *gi2c, int dfs)
 	 * Ensure Clk config completes before return.
 	 */
 	mb();
+	SH_I2CLOG_DEBUG(SH_LOG_TRACE_M, gi2c->dev, "No problem(end)\n");
 }
 
 static inline void qcom_geni_i2c_calc_timeout(struct geni_i2c_dev *gi2c)
@@ -237,6 +255,8 @@ static void geni_i2c_err(struct geni_i2c_dev *gi2c, int err)
 		GENI_SE_ERR(gi2c->ipcl, true, gi2c->dev, "%s\n",
 			     gi2c_log[err].msg);
 	}
+	SH_I2CLOG_ERR(gi2c->dev, "%s: se-mode:%d\n", __func__,
+							gi2c->se_mode);
 	geni_se_dump_dbg_regs(&gi2c->i2c_rsc, gi2c->base, gi2c->ipcl);
 err_ret:
 	gi2c->err = gi2c_log[err].err;
@@ -426,6 +446,7 @@ irqret:
 		complete(&gi2c->xfer);
 	}
 
+	SH_I2CLOG_DEBUG(SH_LOG_IRQ, gi2c->dev, "end\n");
 	return IRQ_HANDLED;
 }
 
@@ -505,6 +526,7 @@ static void gi2c_gsi_rx_cb(void *ptr)
 static int geni_i2c_gsi_request_channel(struct geni_i2c_dev *gi2c)
 {
 	int ret = 0;
+	SH_I2CLOG_DEBUG(SH_LOG_TRACE_H, gi2c->dev, "start\n");
 
 	if (!gi2c->tx_c) {
 		gi2c->tx_c = dma_request_slave_channel(gi2c->dev, "tx");
@@ -1014,6 +1036,7 @@ geni_i2c_gsi_cancel_pending:
 geni_i2c_gsi_xfer_out:
 	if (!ret && gi2c->err)
 		ret = gi2c->err;
+	SH_I2CLOG_DEBUG(SH_LOG_TRACE_H, gi2c->dev, "No problem(end) gi2c->err=%d\n", gi2c->err);
 	return ret;
 }
 
@@ -1023,6 +1046,14 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
 {
 	struct geni_i2c_dev *gi2c = i2c_get_adapdata(adap);
 	int i, ret = 0, timeout = 0;
+
+#if !defined(CONFIG_SHARP_I2C_DMA_ALIGNMENT_CHECK)
+	SH_I2CLOG_DEBUG(SH_LOG_TRACE_H, gi2c->dev, "start\n");
+#else	/* CONFIG_SHARP_I2C_DMA_ALIGNMENT_CHECK */
+	u32 cache_line = dma_get_cache_alignment();
+
+	SH_I2CLOG_DEBUG(SH_LOG_TRACE_H, gi2c->dev, "start cache_line=%d\n", cache_line);
+#endif	/* CONFIG_SHARP_I2C_DMA_ALIGNMENT_CHECK */
 
 	gi2c->err = 0;
 
@@ -1087,7 +1118,18 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
 
 		gi2c->cur = &msgs[i];
 		qcom_geni_i2c_calc_timeout(gi2c);
+#if !defined(CONFIG_SHARP_I2C_DMA_ALIGNMENT_CHECK)
 		mode = msgs[i].len > 32 ? SE_DMA : FIFO_MODE;
+#else	/* CONFIG_SHARP_I2C_DMA_ALIGNMENT_CHECK */
+		mode = FIFO_MODE;
+		if (msgs[i].len > 32) {
+			if (msgs[i].buf && IS_ALIGNED((size_t)msgs[i].buf, cache_line)) {
+				mode = SE_DMA;
+			} else {
+				dev_info(gi2c->dev, "%s: Select FIFO Transfer(not aligned)\n", __func__);
+			}
+		}
+#endif	/* CONFIG_SHARP_I2C_DMA_ALIGNMENT_CHECK */
 
 		/* Complete the transfer in FIFO mode if DMA mode
 		 * is not supported for some Automotive platform.
@@ -1239,8 +1281,40 @@ geni_i2c_txn_ret:
 	gi2c->err = 0;
 	GENI_SE_DBG(gi2c->ipcl, false, gi2c->dev,
 			"i2c txn ret:%d\n", ret);
+	SH_I2CLOG_DEBUG(SH_LOG_TRACE_H, gi2c->dev, "end(ret=%d)\n", ret);
 	return ret;
 }
+
+#if defined(CONFIG_SHARP_I2C_XFER_RETRY)
+static int geni_i2c_xfer_retry(struct i2c_adapter *adap, 
+			 struct i2c_msg msgs[],
+			 int num)
+{
+	int ret = 0;
+	int xfer_cnt;
+#if defined(CONFIG_SHARP_I2C_EXPAND_DEBUG_FUNCTION)
+	struct geni_i2c_dev *gi2c = i2c_get_adapdata(adap);
+#endif /* defined(CONFIG_SHARP_I2C_EXPAND_DEBUG_FUNCTION) */
+
+	SH_I2CLOG_DEBUG(SH_LOG_TRACE_H, gi2c->dev, "start\n");
+
+	for (xfer_cnt=0; xfer_cnt<=I2C_XFER_RETRY_MAX; xfer_cnt++) {
+
+		ret = geni_i2c_xfer(adap, msgs, num);
+		SH_I2CLOG_DEBUG(SH_LOG_TRACE_L, gi2c->dev, "geni_i2c_xfer call ret=%d\n",ret);
+		if(ret>=0) {
+			if (xfer_cnt != 0)
+				SH_I2CLOG_ERR(gi2c->dev, "Retry Complete [Addr=0x%x]\n", (char)msgs->addr);
+			break;
+		}
+		SH_I2CLOG_ERR(gi2c->dev, "Retry [%d] [Addr=0x%x]\n", (xfer_cnt+1), (char)msgs->addr);
+		udelay(I2C_XFER_RETRY_DELAY);
+	}
+
+	SH_I2CLOG_DEBUG(SH_LOG_TRACE_H, gi2c->dev, "end(ret=%d)\n", ret);
+	return ret;
+}
+#endif	/* defined(CONFIG_SHARP_I2C_XFER_RETRY) */
 
 static u32 geni_i2c_func(struct i2c_adapter *adap)
 {
@@ -1248,7 +1322,11 @@ static u32 geni_i2c_func(struct i2c_adapter *adap)
 }
 
 static const struct i2c_algorithm geni_i2c_algo = {
+#if defined(CONFIG_SHARP_I2C_XFER_RETRY)
+	.master_xfer	= geni_i2c_xfer_retry,
+#else	/* !defined(CONFIG_SHARP_I2C_XFER_RETRY) */
 	.master_xfer	= geni_i2c_xfer,
+#endif	/* defined(CONFIG_SHARP_I2C_XFER_RETRY) */
 	.functionality	= geni_i2c_func,
 };
 
@@ -1463,6 +1541,8 @@ static int geni_i2c_resume_early(struct device *device)
 {
 	struct geni_i2c_dev *gi2c = dev_get_drvdata(device);
 
+	SH_I2CLOG_DEBUG(SH_LOG_PM, device, "\n");
+
 	GENI_SE_DBG(gi2c->ipcl, false, gi2c->dev, "%s\n", __func__);
 	return 0;
 }
@@ -1475,6 +1555,8 @@ static int geni_i2c_resume_early(struct device *device)
 static int geni_i2c_runtime_suspend(struct device *dev)
 {
 	struct geni_i2c_dev *gi2c = dev_get_drvdata(dev);
+
+	SH_I2CLOG_DEBUG(SH_LOG_PM, dev, "start\n");
 
 	if (gi2c->se_mode == FIFO_SE_DMA)
 		disable_irq(gi2c->irq);
@@ -1491,6 +1573,8 @@ static int geni_i2c_runtime_suspend(struct device *dev)
 		se_geni_resources_off(&gi2c->i2c_rsc);
 	}
 	GENI_SE_DBG(gi2c->ipcl, false, gi2c->dev, "%s\n", __func__);
+	SH_I2CLOG_DEBUG(SH_LOG_PM, dev, "end\n");
+
 	return 0;
 }
 
@@ -1498,6 +1582,8 @@ static int geni_i2c_runtime_resume(struct device *dev)
 {
 	int ret;
 	struct geni_i2c_dev *gi2c = dev_get_drvdata(dev);
+
+	SH_I2CLOG_DEBUG(SH_LOG_PM, dev, "start\n");
 
 	if (!gi2c->ipcl) {
 		char ipc_name[I2C_NAME_SIZE];
@@ -1542,7 +1628,7 @@ static int geni_i2c_runtime_resume(struct device *dev)
 	}
 
 	GENI_SE_DBG(gi2c->ipcl, false, gi2c->dev, "%s\n", __func__);
-
+	SH_I2CLOG_DEBUG(SH_LOG_PM, dev, "end\n");
 	return 0;
 }
 
@@ -1550,6 +1636,8 @@ static int geni_i2c_suspend_late(struct device *device)
 {
 	struct geni_i2c_dev *gi2c = dev_get_drvdata(device);
 	int ret;
+
+	SH_I2CLOG_DEBUG(SH_LOG_PM, device, "start\n");
 
 	GENI_SE_DBG(gi2c->ipcl, false, gi2c->dev, "%s\n", __func__);
 	/* Make sure no transactions are pending */
@@ -1568,6 +1656,8 @@ static int geni_i2c_suspend_late(struct device *device)
 		pm_runtime_enable(device);
 	}
 	i2c_unlock_bus(&gi2c->adap, I2C_LOCK_SEGMENT);
+
+	SH_I2CLOG_DEBUG(SH_LOG_PM, device, "end\n");
 	return 0;
 }
 #else

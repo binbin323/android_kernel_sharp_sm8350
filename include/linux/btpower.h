@@ -74,6 +74,11 @@ struct bluetooth_power_platform_data {
 	char compatible[32]; /*Bluetooth SoC name */
 	int num_vregs;
 	struct btpower_tcs_table_info tcs_table_info;
+#if defined(CONFIG_SHBT_POWER_CTRL)
+	struct pinctrl *pinctrl;
+	struct pinctrl_state *pins_sleep;
+	struct pinctrl_state *pins_active;
+#endif
 };
 
 int btpower_register_slimdev(struct device *dev);

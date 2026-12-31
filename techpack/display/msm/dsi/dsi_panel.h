@@ -37,6 +37,19 @@
 #define MIPI_DSI_MSG_ASYNC_OVERRIDE BIT(4)
 #define MIPI_DSI_MSG_CMD_DMA_SCHED BIT(5)
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+#define MFR_INIT_VALUE_PANEL_ON 60
+#define MFR_INIT_VALUE_AOD 60
+#endif /*  CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */
+#define BKL_CURR_MAX_BRIGHTNESS	0xFFF
+
+enum curr_boost_mode {
+	DSI_INCAMERA_BOOST_ON = 0,
+	DSI_BOOST_MODE_MAX,
+};
+#endif /*  CONFIG_SHARP_DISPLAY */
+
 enum dsi_panel_rotation {
 	DSI_PANEL_ROTATE_NONE = 0,
 	DSI_PANEL_ROTATE_HV_FLIP,
@@ -138,6 +151,20 @@ struct dsi_backlight_config {
 
 	/* DCS params */
 	bool lp_mode;
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00030 */
+	u32 brightness_default_level;
+#endif /*  CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */
+	bool curr_boost_req;
+	bool curr_boosted;
+	int boost_mode;
+	unsigned long last_level;
+	unsigned long dev_brightness;
+#endif /*  CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
+	unsigned long nonlinear_brightness;
+#endif /*  CONFIG_SHARP_DISPLAY */
 };
 
 struct dsi_reset_seq {
@@ -163,6 +190,18 @@ enum esd_check_status_mode {
 	ESD_MODE_SW_SIM_FAILURE,
 	ESD_MODE_MAX
 };
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00019 */
+struct dsi_panel_linear_param {
+	int	x;
+	int	y;
+};
+
+struct dsi_panel_linear_params {
+	int	cnt;
+	struct dsi_panel_linear_param *param;
+};
+#endif /* CONFIG_SHARP_DISPLAY */
 
 struct drm_panel_esd_config {
 	bool esd_enabled;
@@ -266,6 +305,31 @@ struct dsi_panel {
 	u32 tlmm_gpio_count;
 
 	struct dsi_panel_ops panel_ops;
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00019 */
+	struct dsi_panel_linear_params linear_params;
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+	enum msm_drive_mode drive_mode;
+	enum msm_drive_mode request_drive_mode;
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */
+	struct delayed_work curr_boost_work;
+	struct workqueue_struct *ordered_workqueue;
+	struct mutex curr_boost_lock;
+#endif /*  CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+	int mfr;
+#endif /*  CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
+	unsigned char bias_register;
+	struct iio_channel *display_therm;
+	int duty;
+	int gmm;
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00052 */
+	struct dsi_panel_linear_params linear_params_table[MSM_DISPLAY_DRIVE_MODE_HIGH_BRIGHTNESS];
+#endif /* CONFIG_SHARP_DISPLAY */
 };
 
 static inline bool dsi_panel_ulps_feature_enabled(struct dsi_panel *panel)
@@ -401,4 +465,15 @@ int dsi_panel_create_cmd_packets(const char *data, u32 length, u32 count,
 void dsi_panel_destroy_cmd_packets(struct dsi_panel_cmd_set *set);
 
 void dsi_panel_dealloc_cmd_packets(struct dsi_panel_cmd_set *set);
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+int dsi_panel_set_mfr(struct dsi_panel *panel, int mfr);
+#endif /* CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+int dsi_panel_set_drive_mode(struct dsi_panel *panel
+		, enum msm_drive_mode mode);
+void dsi_panel_drive_mode_init(struct msm_drm_private *priv);
+#endif /* CONFIG_SHARP_DISPLAY */
+
 #endif /* _DSI_PANEL_H_ */

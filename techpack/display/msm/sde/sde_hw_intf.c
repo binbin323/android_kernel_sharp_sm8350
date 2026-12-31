@@ -84,6 +84,12 @@
 #define INTF_TEAR_AUTOREFRESH_CONFIG    0x2B4
 #define INTF_TEAR_TEAR_DETECT_CTRL      0x2B8
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00004 */
+#define COLLECTED_SDE_HW_INTF_LEN	(4)
+
+static struct sde_hw_intf *collected_sde_hw_intf[COLLECTED_SDE_HW_INTF_LEN];
+#endif /* CONFIG_SHARP_DISPLAY */
+
 static struct sde_intf_cfg *_intf_offset(enum sde_intf intf,
 		struct sde_mdss_cfg *m,
 		void __iomem *addr,
@@ -861,6 +867,15 @@ struct sde_hw_intf *sde_hw_intf_init(enum sde_intf idx,
 	sde_dbg_reg_register_dump_range(SDE_DBG_NAME, cfg->name, c->hw.blk_off,
 			c->hw.blk_off + c->hw.length, c->hw.xin_id);
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00004 */
+	/* First call index = 1 */
+	if (0 <= idx-1 && idx-1 < COLLECTED_SDE_HW_INTF_LEN) {
+		collected_sde_hw_intf[idx-1] = c;
+	} else {
+		SDE_ERROR("%s: idx=%d is out of range \n", __func__, idx);
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	return c;
 
 blk_init_error:
@@ -876,3 +891,9 @@ void sde_hw_intf_destroy(struct sde_hw_intf *intf)
 	kfree(intf);
 }
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00004 */
+struct sde_hw_intf *get_sde_hw_intf(int index)
+{
+	return collected_sde_hw_intf[index];
+}
+#endif /* CONFIG_SHARP_DISPLAY */

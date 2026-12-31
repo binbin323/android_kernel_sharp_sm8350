@@ -16,6 +16,34 @@
 #include "sde_dbg.h"
 #include "sde_dsc_helper.h"
 #include "sde_vdc_helper.h"
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00002 */
+#include "../sharp/drm_cmn.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */
+#include <linux/sysfs.h>
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
+#include "../sharp/drm_bias.h"
+#include <linux/iio/consumer.h>
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+#include "../sharp/drm_notify.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00042 */
+#include "../sharp/drm_voltage_control.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00045 */
+#include "sde_connector.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00048 */
+#include "../sharp/drm_oneshot.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00049 */
+#include "../sharp/drm_peak_brightness_ctrl.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00053 */
+#include "../sharp/drm_gmm.h"
+#endif /* CONFIG_SHARP_DISPLAY */
 
 /**
  * topology is currently defined by a set of following 3 values:
@@ -35,6 +63,49 @@
 #define DEFAULT_PANEL_PREFILL_LINES	25
 #define HIGH_REFRESH_RATE_THRESHOLD_TIME_US	500
 #define MIN_PREFILL_LINES      40
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+struct drm_drive_ctx {
+	struct workqueue_struct *delayedwkq;
+	struct delayed_work delayedwk;
+	struct dsi_panel *panel;
+};
+static struct drm_drive_ctx drive_ctx = {0};
+int drivemode_delayed_ms_other = 0;
+int drivemode_delayed_ms_enter_mode3 = 500;
+int drivemode_delayed_ms_exit_mode3 = 500;
+#ifdef CONFIG_DEBUG_FS
+module_param(drivemode_delayed_ms_other, uint, 0600);
+module_param(drivemode_delayed_ms_enter_mode3, uint, 0600);
+module_param(drivemode_delayed_ms_exit_mode3, uint, 0600);
+#endif /* CONFIG_DEBUG_FS */
+#endif /* CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00019 */
+static int dsi_panel_parse_brightness(struct dsi_panel *panel,
+	struct device_node *of_node);
+static u32 dsi_panel_brightness_to_bl(int value,
+		struct dsi_panel_linear_params *linear_params);
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+static int dsi_panel_set_drive_mode_sub(struct dsi_panel *panel,
+		enum msm_drive_mode mode);
+static void dsi_panel_drive_mode_work(struct work_struct *work);
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */
+static int dsi_panel_bl_boost(struct dsi_panel *panel, u32 onoff);
+static int dsi_panel_boost_work_init(struct dsi_panel *panel, bool Initialize);
+static int dsi_panel_create_sysfs(struct dsi_panel *panel);
+static void dsi_panel_remove_sysfs(struct dsi_panel *panel);
+
+static unsigned int cancel_delay_ms[DSI_BOOST_MODE_MAX] = {10 * 1000};
+module_param_array(cancel_delay_ms, uint, NULL, 0660);
+static unsigned int boost_brightness[DSI_BOOST_MODE_MAX] = {BKL_CURR_MAX_BRIGHTNESS};
+module_param_array(boost_brightness, uint, NULL, 0660);
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
+static int dsi_panel_parse_therm(struct dsi_panel *panel);
+#endif /* CONFIG_SHARP_DISPLAY */
 
 static void dsi_dce_prepare_pps_header(char *buf, u32 pps_delay_ms)
 {
@@ -350,6 +421,13 @@ static int dsi_panel_power_on(struct dsi_panel *panel)
 		goto error_disable_vregs;
 	}
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00008 */
+	/* If LP11_INIT is set, panel will be powered up during prepare() */
+	if (panel->lp11_init) {
+		goto exit;
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	rc = dsi_panel_reset(panel);
 	if (rc) {
 		DSI_ERR("[%s] failed to reset panel, rc=%d\n", panel->name, rc);
@@ -412,6 +490,7 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 
 	return rc;
 }
+
 static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 				enum dsi_cmd_set_type type)
 {
@@ -536,17 +615,68 @@ static int dsi_panel_wled_register(struct dsi_panel *panel,
 	return 0;
 }
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00002 */
+static int dsi_panel_set_display_brightness(struct dsi_panel *panel,
+	u32 bl_lvl)
+{
+	int err = 0;
+	struct dsi_display *pdisp = NULL;
+	unsigned char page_payload[] = {0xF0, 0x55, 0xAA, 0x52, 0x08, 0x00};
+	unsigned char payload[] = { MIPI_DCS_SET_DISPLAY_BRIGHTNESS,
+					  bl_lvl >> 8, bl_lvl & 0xff};
+	struct dsi_cmd_desc brightness_cmd[] = {
+		{{0, MIPI_DSI_GENERIC_LONG_WRITE, MIPI_DSI_MSG_USE_LPM, 0, 0,
+			sizeof(page_payload), page_payload,
+			0, NULL}, 1, 0},
+		{{0, MIPI_DSI_GENERIC_LONG_WRITE, MIPI_DSI_MSG_USE_LPM, 0, 0,
+			sizeof(payload), payload,
+			0, NULL}, 1, 0},
+	};
+
+	pdisp = container_of(panel->host, struct dsi_display, host);
+	if (!pdisp) {
+			pr_err("%s: dsi_display is NULL.\n", __func__);
+		return -EINVAL;
+	}
+
+	err = drm_cmn_dsi_cmds_transfer(pdisp, brightness_cmd,
+		ARRAY_SIZE(brightness_cmd));
+	return err;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00052 */
+static int dsi_panel_update_backlight(struct dsi_panel *panel,
+	u32 bl_lvl, bool exec)
+#else
 static int dsi_panel_update_backlight(struct dsi_panel *panel,
 	u32 bl_lvl)
+#endif /* CONFIG_SHARP_DISPLAY */
 {
 	int rc = 0;
 	unsigned long mode_flags = 0;
 	struct mipi_dsi_device *dsi = NULL;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
+	struct dsi_backlight_config *bl = NULL;
+	u32 bl_before = 0;
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	if (!panel || (bl_lvl > 0xffff)) {
 		DSI_ERR("invalid params\n");
 		return -EINVAL;
 	}
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00055 */
+	/* Prevent another ESD check,when ESD recovery is underway */
+	if (atomic_read(&panel->esd_recovery_pending)) {
+		DSI_DEBUG("%s: ESD recovery sequence underway\n", __func__);
+		bl = &panel->bl_config;
+		if (bl) {
+			bl->nonlinear_brightness = 0;
+		}
+		return rc;
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	dsi = &panel->mipi_device;
 	if (unlikely(panel->bl_config.lp_mode)) {
@@ -554,18 +684,104 @@ static int dsi_panel_update_backlight(struct dsi_panel *panel,
 		dsi->mode_flags |= MIPI_DSI_MODE_LPM;
 	}
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00019 */
+	bl_lvl = dsi_panel_brightness_to_bl(bl_lvl, &panel->linear_params);
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	if (panel->bl_config.bl_inverted_dbv)
 		bl_lvl = (((bl_lvl & 0xff) << 8) | (bl_lvl >> 8));
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00002 */
+	rc = dsi_panel_set_display_brightness(panel, bl_lvl);
+#else /* CONFIG_SHARP_DISPLAY */
 	rc = mipi_dsi_dcs_set_display_brightness(dsi, bl_lvl);
+#endif /* CONFIG_SHARP_DISPLAY */
 	if (rc < 0)
 		DSI_ERR("failed to update dcs backlight:%d\n", bl_lvl);
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */ /* CUST_ID_00052 */
+	bl = &panel->bl_config;
+	if (bl) {
+		bl_before = bl->nonlinear_brightness;
+		bl->nonlinear_brightness = bl_lvl;
+		if (exec) {
+			if (bl_before != bl_lvl) {
+				drm_bias_set_duty_gmm(panel);
+				drm_bias_best_bias_setting(panel);
+			}
+		}
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	if (unlikely(panel->bl_config.lp_mode))
 		dsi->mode_flags = mode_flags;
 
 	return rc;
 }
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */
+static int dsi_panel_update_dev_brightness(struct dsi_panel *panel, u32 bl_lvl)
+{
+	struct dsi_backlight_config *bl = NULL;
+	int new_dev_brightness = 0;
+	struct device *dev = NULL;
+
+	if (!panel) {
+		DSI_ERR("%s: Invalid dsi_panel data\n", __func__);
+		return -EINVAL;
+	}
+	bl = &panel->bl_config;
+	if (!bl) {
+		DSI_ERR("%s: Invalid bkl_config data\n", __func__);
+		return -EINVAL;
+	}
+	new_dev_brightness = dsi_panel_brightness_to_bl(bl_lvl, &panel->linear_params);
+	if (bl->dev_brightness == new_dev_brightness) {
+		return 0;
+	}
+	bl->dev_brightness = new_dev_brightness;
+
+	if (!panel->parent) {
+		DSI_ERR("%s: Invalid device\n", __func__);
+		return -EINVAL;
+	}
+	dev = panel->parent;
+	if (dev) {
+		sysfs_notify(&dev->kobj, "backlight", "dev_brightness");
+	}
+	return 0;
+}
+
+static int dsi_panel_update_curr_boosted(struct dsi_panel *panel, bool boosted)
+{
+	struct dsi_backlight_config *bl = NULL;
+	struct device *dev = NULL;
+
+	if (!panel) {
+		DSI_ERR("%s: Invalid dsi_panel data\n", __func__);
+		return -EINVAL;
+	}
+	bl = &panel->bl_config;
+	if (!bl) {
+		DSI_ERR("%s: Invalid bkl_config data\n", __func__);
+		return -EINVAL;
+	}
+	if (bl->curr_boosted == boosted) {
+		return 0;
+	}
+	bl->curr_boosted = boosted;
+
+	if (!panel->parent) {
+		DSI_ERR("%s: Invalid device\n", __func__);
+		return -EINVAL;
+	}
+	dev = panel->parent;
+	if (dev) {
+		sysfs_notify(&dev->kobj, "backlight", "curr_boost");
+	}
+	return 0;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
 
 static int dsi_panel_update_pwm_backlight(struct dsi_panel *panel,
 	u32 bl_lvl)
@@ -618,6 +834,93 @@ error:
 	return rc;
 }
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */ /* CUST_ID_00036 */
+static int dsi_panel_update_backlight_boost(struct dsi_panel *panel, u32 bl_lvl)
+{
+	int rc = 0;
+	struct dsi_backlight_config *bl = NULL;
+	bool bkl_on = false;
+	bool prev_state = false;
+
+	if (!panel) {
+		DSI_ERR("%s: Invalid panel data\n", __func__);
+		return -EINVAL;
+	}
+	bl = &panel->bl_config;
+	if (!bl) {
+		DSI_ERR("%s: Invalid bkl_config data\n", __func__);
+		return -EINVAL;
+	}
+
+	mutex_lock(&panel->curr_boost_lock);
+	prev_state = bl->last_level > 0 ? true : false;
+	bkl_on = bl_lvl > 0 ? true : false;
+	bl->last_level = bl_lvl;
+
+	//bkl_level OFF->ON or bkl_level ON->OFF
+	if ((bkl_on != prev_state) && bl->curr_boosted) {
+		dsi_panel_bl_boost(panel, false);
+		dsi_panel_update_curr_boosted(panel, false);
+		bl->curr_boost_req = false;
+	}
+
+	if (!bl->curr_boosted) {
+		switch (bl->type) {
+		case DSI_BACKLIGHT_WLED:
+			rc = backlight_device_set_brightness(bl->raw_bd, bl_lvl);
+			break;
+		case DSI_BACKLIGHT_DCS:
+			dsi_panel_update_dev_brightness(panel, bl_lvl);
+			rc = dsi_panel_update_backlight(panel, bl_lvl, true);
+			break;
+		default:
+			DSI_ERR("Backlight type(%d) not supported\n", bl->type);
+			rc = -ENOTSUPP;
+		}
+	}
+	mutex_unlock(&panel->curr_boost_lock);
+	return rc;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00052 */
+static int dsi_panel_update_backlight_drive_mode(struct dsi_panel *panel)
+{
+	int rc = 0;
+	u32 bl_lvl = 0;
+	struct dsi_backlight_config *bl = NULL;
+
+	if (!panel) {
+		DSI_ERR("%s: Invalid panel data\n", __func__);
+		return -EINVAL;
+	}
+	bl = &panel->bl_config;
+	if (!bl) {
+		DSI_ERR("%s: Invalid bkl_config data\n", __func__);
+		return -EINVAL;
+	}
+	bl_lvl = bl->last_level;
+
+	mutex_lock(&panel->curr_boost_lock);
+	if (!bl->curr_boosted) {
+		switch (bl->type) {
+		case DSI_BACKLIGHT_WLED:
+			rc = backlight_device_set_brightness(bl->raw_bd, bl_lvl);
+			break;
+		case DSI_BACKLIGHT_DCS:
+			dsi_panel_update_dev_brightness(panel, bl_lvl);
+			rc = dsi_panel_update_backlight(panel, bl_lvl, false);
+			break;
+		default:
+			DSI_ERR("Backlight type(%d) not supported\n", bl->type);
+			rc = -ENOTSUPP;
+		}
+	}
+	mutex_unlock(&panel->curr_boost_lock);
+	return rc;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 {
 	int rc = 0;
@@ -628,11 +931,18 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 
 	DSI_DEBUG("backlight type:%d lvl:%d\n", bl->type, bl_lvl);
 	switch (bl->type) {
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */
+	case DSI_BACKLIGHT_WLED:
+	case DSI_BACKLIGHT_DCS:
+		rc = dsi_panel_update_backlight_boost(panel, bl_lvl);
+		break;
+#else /* CONFIG_SHARP_DISPLAY */
 	case DSI_BACKLIGHT_WLED:
 		rc = backlight_device_set_brightness(bl->raw_bd, bl_lvl);
 		break;
 	case DSI_BACKLIGHT_DCS:
 		rc = dsi_panel_update_backlight(panel, bl_lvl);
+#endif /* CONFIG_SHARP_DISPLAY */
 		break;
 	case DSI_BACKLIGHT_EXTERNAL:
 		break;
@@ -731,6 +1041,9 @@ static int dsi_panel_bl_register(struct dsi_panel *panel)
 		rc = -ENOTSUPP;
 		goto error;
 	}
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */
+	dsi_panel_boost_work_init(panel, true);
+#endif /* CONFIG_SHARP_DISPLAY */
 
 error:
 	return rc;
@@ -766,6 +1079,9 @@ static int dsi_panel_bl_unregister(struct dsi_panel *panel)
 		rc = -ENOTSUPP;
 		goto error;
 	}
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */
+	dsi_panel_boost_work_init(panel, false);
+#endif /* CONFIG_SHARP_DISPLAY */
 
 error:
 	return rc;
@@ -894,6 +1210,11 @@ static int dsi_panel_parse_timing(struct dsi_mode_info *mode,
 	DSI_DEBUG("panel vert active:%d front_portch:%d back_porch:%d pulse_width:%d\n",
 		mode->v_active, mode->v_front_porch, mode->v_back_porch,
 		mode->v_sync_width);
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00024 */
+	display_mode->priv_info->mipiclkhalf =
+			utils->read_bool(utils->data, "sharp,mdss-dsi-panel-mipiclkhalf");
+#endif /* CONFIG_SHARP_DISPLAY */
 
 error:
 	return rc;
@@ -1747,6 +2068,22 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command",
 	"qcom,mdss-dsi-qsync-on-commands",
 	"qcom,mdss-dsi-qsync-off-commands",
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+	"sharp,mdss-dsi-mfr-60hz-command",
+	"sharp,mdss-dsi-mfr-30hz-command",
+	"sharp,mdss-dsi-mfr-1hz-command",
+#endif /*  CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+	"sharp,mdss-dsi-drive-mode-normal",
+	"sharp,mdss-dsi-drive-mode-game",
+	"sharp,mdss-dsi-drive-mode-super_bright",
+	"sharp,mdss-dsi-drive-mode-gradation-12bit",
+	"sharp,mdss-dsi-drive-mode-high-brightness",
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00037 */
+	"sharp,mdss-dsi-on-command-evt",
+	"sharp,mdss-dsi-on-command-dvt",
+#endif /*  CONFIG_SHARP_DISPLAY */
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -1773,6 +2110,22 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command-state",
 	"qcom,mdss-dsi-qsync-on-commands-state",
 	"qcom,mdss-dsi-qsync-off-commands-state",
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+	"sharp,mdss-dsi-mfr-60hz-command-state",
+	"sharp,mdss-dsi-mfr-30hz-command-state",
+	"sharp,mdss-dsi-mfr-1hz-command-state",
+#endif /*  CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+	"sharp,mdss-dsi-drive-mode-normal-state",
+	"sharp,mdss-dsi-drive-mode-game-state",
+	"sharp,mdss-dsi-drive-mode-super_bright-state",
+	"sharp,mdss-dsi-drive-mode-gradation-12bit-state",
+	"sharp,mdss-dsi-drive-mode-high-brightness-state",
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00037 */
+	"sharp,mdss-dsi-on-command-evt-state",
+	"sharp,mdss-dsi-on-command-dvt-state",
+#endif /*  CONFIG_SHARP_DISPLAY */
 };
 
 int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -2218,6 +2571,13 @@ static int dsi_panel_parse_gpios(struct dsi_panel *panel)
 		reset_gpio_name = "qcom,platform-sec-reset-gpio";
 		mode_set_gpio_name = "qcom,panel-sec-mode-gpio";
 	}
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00022 */ /* CUST_ID_00041 */
+	DSI_DEBUG("sh_hw_handset=%d,sh_hw_revision=%d\n",
+		drm_cmn_get_hw_handset(), drm_cmn_get_hw_revision());
+	if (drm_cmn_get_hw_handset() == 0 || drm_cmn_get_hw_revision() < 3) {
+		reset_gpio_name = "sharp,platform-reset-gpio-evt";
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	panel->reset_config.reset_gpio = utils->get_named_gpio(utils->data,
 					      reset_gpio_name, 0);
@@ -2351,6 +2711,10 @@ static int dsi_panel_parse_bl_pwm_config(struct dsi_panel *panel)
 		goto error;
 	}
 	config->pwm_period_usecs = val;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */
+	config->dev_brightness = 0;
+	config->boost_mode = 0;
+#endif /*  CONFIG_SHARP_DISPLAY */
 
 error:
 	return rc;
@@ -2430,6 +2794,18 @@ static int dsi_panel_parse_bl_config(struct dsi_panel *panel)
 	} else {
 		panel->bl_config.brightness_max_level = val;
 	}
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00030 */
+	rc = utils->read_u32(utils->data,
+			"sharp,mdss-dsi-bl-default-level", &val);
+	if (rc) {
+		panel->bl_config.brightness_default_level =
+			panel->bl_config.brightness_max_level;
+		pr_debug("set default brightness to max level\n");
+	} else {
+		panel->bl_config.brightness_default_level = val;
+	}
+#endif /*  CONFIG_SHARP_DISPLAY */
 
 	panel->bl_config.bl_inverted_dbv = utils->read_bool(utils->data,
 		"qcom,mdss-dsi-bl-inverted-dbv");
@@ -3582,6 +3958,18 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 		goto error;
 	}
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00019 */
+	rc = dsi_panel_parse_brightness(panel, of_node);
+	if (rc)
+		DSI_ERR("failed to linear params, rc=%d\n", rc);
+#endif /* CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
+	rc = dsi_panel_parse_therm(panel);
+	if (rc)
+		DSI_ERR("failed to therm params, rc=%d\n", rc);
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	panel->power_mode = SDE_MODE_DPMS_OFF;
 	drm_panel_init(&panel->drm_panel);
 	panel->drm_panel.dev = &panel->mipi_device.dev;
@@ -3659,8 +4047,24 @@ int dsi_panel_drv_init(struct dsi_panel *panel,
 		goto error_gpio_release;
 	}
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+	panel->drive_mode = MSM_DISPLAY_DRIVE_MODE_NORMAL;
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */
+	rc = dsi_panel_create_sysfs(panel);
+	if (rc) {
+		DSI_ERR("[%s] failed to request create sysfs, rc=%d\n", panel->name,
+		       rc);
+		goto error_bl_register;
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	goto exit;
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */
+error_bl_register:
+	(void)dsi_panel_bl_unregister(panel);
+#endif /* CONFIG_SHARP_DISPLAY */
 error_gpio_release:
 	(void)dsi_panel_gpio_release(panel);
 error_pinctrl_deinit:
@@ -3680,6 +4084,10 @@ int dsi_panel_drv_deinit(struct dsi_panel *panel)
 	}
 
 	mutex_lock(&panel->panel_lock);
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */
+	dsi_panel_remove_sysfs(panel);
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	rc = panel->panel_ops.bl_unregister(panel);
 	if (rc)
@@ -3766,6 +4174,12 @@ int dsi_panel_get_mode_count(struct dsi_panel *panel)
 	int num_video_modes = 0, num_cmd_modes = 0;
 	int count, rc = 0;
 	u32 dsc_count = 0, lm_count = 0;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00024 */ /* CUST_ID_00040 */
+	int num_mipiclkhalf_modes = 0;
+	int loop = 0;
+	bool mipiclkhalf;
+	bool diag_mode = drm_cmn_is_diag_mode();;
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	if (!panel) {
 		DSI_ERR("invalid params\n");
@@ -3802,6 +4216,19 @@ int dsi_panel_get_mode_count(struct dsi_panel *panel)
 
 	panel->num_timing_nodes = count;
 	dsi_for_each_child_node(timings_np, child_np) {
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00024 */ /* CUST_ID_00040 */
+		loop++;
+		mipiclkhalf = utils->read_bool(child_np, "sharp,mdss-dsi-panel-mipiclkhalf");
+		if (diag_mode && mipiclkhalf) {
+			num_mipiclkhalf_modes++;
+		} else
+		if (diag_mode && loop > 1) {
+			panel->num_timing_nodes--;
+		} else
+		if (!diag_mode && mipiclkhalf) {
+			panel->num_timing_nodes--;
+		} else
+#endif /* CONFIG_SHARP_DISPLAY */
 		if (utils->read_bool(child_np, "qcom,mdss-dsi-video-mode"))
 			num_video_modes++;
 		else if (utils->read_bool(child_np,
@@ -3838,6 +4265,10 @@ int dsi_panel_get_mode_count(struct dsi_panel *panel)
 		num_cmd_modes = num_cmd_modes * num_bit_clks;
 
 	panel->num_display_modes = num_video_modes + num_cmd_modes;
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00024 */
+	panel->num_display_modes += num_mipiclkhalf_modes;
+#endif /* CONFIG_SHARP_DISPLAY */
 
 error:
 	return rc;
@@ -4015,6 +4446,11 @@ int dsi_panel_get_mode(struct dsi_panel *panel,
 	int traffic_mode;
 	int panel_mode;
 	void *utils_data = NULL;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00024 */ /* CUST_ID_00040 */
+	int loop = 0;
+	bool mipiclkhalf;
+	bool diag_mode = drm_cmn_is_diag_mode();;
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	if (!panel || !mode) {
 		DSI_ERR("invalid params\n");
@@ -4052,6 +4488,20 @@ int dsi_panel_get_mode(struct dsi_panel *panel,
 	panel_mode = panel->panel_mode;
 
 	dsi_for_each_child_node(timings_np, child_np) {
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00024 */ /* CUST_ID_00040 */
+		loop++;
+		mipiclkhalf = utils->read_bool(child_np, "sharp,mdss-dsi-panel-mipiclkhalf");
+		if (diag_mode && mipiclkhalf) {
+			;
+		} else
+		if (diag_mode && loop > 1) {
+			continue;
+		} else
+		if (!diag_mode && mipiclkhalf) {
+			continue;
+		}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 		if (index != child_idx++)
 			continue;
 
@@ -4186,9 +4636,11 @@ int dsi_panel_pre_prepare(struct dsi_panel *panel)
 
 	mutex_lock(&panel->panel_lock);
 
+#ifndef CONFIG_SHARP_DISPLAY /* CUST_ID_00008 */
 	/* If LP11_INIT is set, panel will be powered up during prepare() */
 	if (panel->lp11_init)
 		goto error;
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	rc = dsi_panel_power_on(panel);
 	if (rc) {
@@ -4213,6 +4665,14 @@ int dsi_panel_update_pps(struct dsi_panel *panel)
 	}
 
 	mutex_lock(&panel->panel_lock);
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00055 */
+	/* Prevent another ESD check,when ESD recovery is underway */
+	if (atomic_read(&panel->esd_recovery_pending)) {
+		DSI_DEBUG("%s: ESD recovery sequence underway\n", __func__);
+		goto error;
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	priv_info = panel->cur_mode->priv_info;
 
@@ -4276,6 +4736,11 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP1 cmd, rc=%d\n",
 		       panel->name, rc);
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+	if (!rc) {
+		panel->mfr = MFR_INIT_VALUE_AOD;
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
 exit:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
@@ -4349,7 +4814,11 @@ int dsi_panel_prepare(struct dsi_panel *panel)
 	mutex_lock(&panel->panel_lock);
 
 	if (panel->lp11_init) {
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00008 */
+		rc = dsi_panel_reset(panel);
+#else
 		rc = dsi_panel_power_on(panel);
+#endif /* CONFIG_SHARP_DISPLAY */
 		if (rc) {
 			DSI_ERR("[%s] panel power on failed, rc=%d\n",
 			       panel->name, rc);
@@ -4659,6 +5128,10 @@ int dsi_panel_enable(struct dsi_panel *panel)
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00055 */
+	atomic_set(&panel->esd_recovery_pending, 0);
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	mutex_lock(&panel->panel_lock);
 
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_ON);
@@ -4667,6 +5140,36 @@ int dsi_panel_enable(struct dsi_panel *panel)
 		       panel->name, rc);
 	else
 		panel->panel_initialized = true;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */ /* CUST_ID_00036 */
+	if (!rc) {
+		panel->mfr = MFR_INIT_VALUE_PANEL_ON;
+		panel->bias_register = drm_bias_get_otp_voltage();
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00037 */
+	if (drm_cmn_get_panel_type() == 0) {
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_ON_EVT);
+		if (rc)
+			DSI_ERR("[%s] failed to send DSI_CMD_SET_ON_EVT cmds, rc=%d\n",
+			       panel->name, rc);
+	}
+	if (drm_cmn_get_panel_type() < 2) {
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_ON_DVT);
+		if (rc)
+			DSI_ERR("[%s] failed to send DSI_CMD_SET_ON_DVT cmds, rc=%d\n",
+			       panel->name, rc);
+	}
+#endif /*  CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00053 */
+	rc = drm_gmm_active_gamma_table(panel);
+	if (rc) {
+		DSI_ERR("[%s] failed to active gamma table, rc=%d\n",
+		       panel->name, rc);
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	mutex_unlock(&panel->panel_lock);
 	return rc;
 }
@@ -4722,6 +5225,9 @@ error:
 int dsi_panel_disable(struct dsi_panel *panel)
 {
 	int rc = 0;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00028 */
+	struct backlight_device *bd = NULL;
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	if (!panel) {
 		DSI_ERR("invalid params\n");
@@ -4762,6 +5268,25 @@ int dsi_panel_disable(struct dsi_panel *panel)
 	panel->power_mode = SDE_MODE_DPMS_OFF;
 
 	mutex_unlock(&panel->panel_lock);
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
+	drm_bias_enable(false);
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00042 */
+	drm_voltage_control_enable(false);
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00028 */
+	bd = backlight_device_get_by_type(BACKLIGHT_RAW);
+	if (bd) {
+		sysfs_notify(&bd->dev.kobj, NULL, "actual_brightness");
+	} else {
+		DSI_ERR("backlight_device is NULL\n");
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00049 */
+	drm_peak_brightness_ctrl_enable(false);
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	return rc;
 }
 
@@ -4809,3 +5334,966 @@ error:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
 }
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00019 */
+static u32 dsi_panel_brightness_to_bl(int value,
+		struct dsi_panel_linear_params *linear_params)
+{
+	int64_t in = value;
+	int64_t out = value;
+	int i, cnt;
+	int x, x1, y, y1;
+
+	DSI_DEBUG("%s:in value:%d\n", __func__, value);
+
+	if (value == 0) {
+		return 0;
+	}
+
+	if (!linear_params) {
+		DSI_DEBUG("%s:linear_params is null\n", __func__);
+		goto param_err;
+	}
+
+	cnt = linear_params->cnt;
+	DSI_DEBUG("%s:param cnt:%d\n", __func__, cnt);
+	for (i = 0;i < cnt;i++) {
+		DSI_DEBUG("%s:param %d x:%d y:%d\n", __func__,
+			i, linear_params->param[i].x, linear_params->param[i].y);
+	}
+
+	if (cnt < 2) {
+		DSI_DEBUG("%s:cnt < 2\n", __func__);
+		goto param_err;
+	}
+
+	if (in <= linear_params->param[0].x) {
+		out = linear_params->param[0].y;
+	} else
+	if (in >= linear_params->param[cnt-1].x) {
+		out = linear_params->param[cnt-1].y;
+	} else {
+		for (i = 1;i < cnt;i++) {
+			if (in <= linear_params->param[i].x) {
+				x  = linear_params->param[i].x;
+				x1 = linear_params->param[i-1].x;
+				y  = linear_params->param[i].y;
+				y1 = linear_params->param[i-1].y;
+				out = ((y - y1) * in + y1 * x - y * x1) /
+					(x - x1);
+				break;
+			}
+		}
+	}
+
+param_err:
+	DSI_DEBUG("%s:out ret:%d\n", __func__, (u32)out);
+
+	return (u32)out;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00052 */
+static int dsi_panel_parse_brightness_sub(struct dsi_panel_linear_params *linear_params,
+	struct device_node *of_node)
+{
+	int rc, i;
+	int size = 0, cnt;
+
+	linear_params->cnt = 0;
+
+	if (of_get_property(of_node,
+		"sharp,dsi-linear-params", &size)) {
+		cnt = size / sizeof(int);
+	} else {
+		DSI_ERR("%s:Property linear-params not available\n", __func__);
+		return 0;
+	}
+
+	if (!size) {
+		DSI_ERR("%s:Property linear-params size = 0\n", __func__);
+		return 0;
+	}
+
+	linear_params->param = kzalloc(size, GFP_KERNEL);
+	if (!linear_params->param) {
+		DSI_ERR("%s:Failed to alloc mem for linear-params\n",__func__);
+		return 0;
+	}
+
+	rc = of_property_read_u32_array(of_node,
+		"sharp,dsi-linear-params",
+		(u32 *)linear_params->param, cnt);
+	if (rc) {
+		DSI_ERR("%s:Error in reading property: linear-params\n",
+			__func__);
+		return 0;
+	}
+	linear_params->cnt = cnt / 2;
+
+	DSI_DEBUG("%s:linear_params cnt:%d\n", __func__, linear_params->cnt);
+	for (i = 0;i < linear_params->cnt;i++) {
+		DSI_DEBUG("%s:linear_param %d x:%d y:%d\n", __func__, i,
+			linear_params->param[i].x,
+			linear_params->param[i].y);
+	}
+
+	return 0;
+}
+
+static int dsi_panel_parse_brightness(struct dsi_panel *panel,
+	struct device_node *of_node)
+{
+	struct device_node *linearparams_np, *child_np;
+	struct dsi_parser_utils *utils;
+	int rc = 0, num_linearparams;
+	int cnt = 0;
+
+	utils = &panel->utils;
+
+	linearparams_np = utils->get_child_by_name(utils->data,
+		"sharp,dsi-linear-params-entries");
+	if (!linearparams_np) {
+		DSI_ERR("no display linear-params nodes defined\n");
+		rc = -EINVAL;
+	}
+
+	num_linearparams = utils->get_child_count(linearparams_np);
+
+	if (!num_linearparams || num_linearparams > MSM_DISPLAY_DRIVE_MODE_HIGH_BRIGHTNESS) {
+		DSI_ERR("invalid count of linear-params nodes: %d\n", num_linearparams);
+		return -EINVAL;
+	}
+
+	dsi_for_each_child_node(linearparams_np, child_np) {
+		if (cnt < MSM_DISPLAY_DRIVE_MODE_HIGH_BRIGHTNESS) {
+			dsi_panel_parse_brightness_sub(&panel->linear_params_table[cnt], child_np);
+			cnt++;
+		}
+	}
+
+	memcpy(&panel->linear_params, &panel->linear_params_table[0],
+		sizeof(struct dsi_panel_linear_params));
+
+	return rc;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */ /* CUST_ID_00036 */
+int dsi_panel_set_mfr(struct dsi_panel *panel, int mfr)
+{
+	int rc = 0;
+
+	if (!panel) {
+		DSI_ERR("invalid params\n");
+		return -EINVAL;
+	}
+
+	mutex_lock(&panel->panel_lock);
+
+	if (!dsi_panel_initialized(panel)) {
+		DSI_DEBUG("panel not initialized\n");
+		rc = -EINVAL;
+		goto error;
+	}
+
+	if (atomic_read(&panel->esd_recovery_pending)) {
+		DSI_DEBUG("ESD recovery pending\n");
+		rc = -EINVAL;
+		goto error;
+	}
+	
+	if (panel->mfr == mfr) {
+		DSI_DEBUG("ignore duplicated mfr(%d) setting\n", mfr);
+		goto error;
+	}
+
+	switch (mfr) {
+	case 60:
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_MFR_60HZ);
+		if (panel->mfr == 30) {
+			drm_redraw_event_notify();
+		}
+		break;
+	case 30:
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_MFR_30HZ);
+		break;
+	case 1:
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_MFR_1HZ);
+		break;
+	default:
+		DSI_ERR("mfr num(%d) not supported\n", mfr);
+		rc = -ENOTSUPP;
+		goto error;
+	}
+
+	if (rc) {
+		DSI_ERR("[%s] failed to send DSI_CMD_SET_MFR(%d) cmds, rc=%d\n",
+		       panel->name, mfr, rc);
+		goto error;
+	}
+
+	panel->mfr = mfr;
+	drm_bias_best_bias_setting(panel);
+
+	DSI_DEBUG("set mfr(%d)\n", mfr);
+
+error:
+	mutex_unlock(&panel->panel_lock);
+	return rc;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */ /* CUST_ID_00036 */ /* CUST_ID_00048 */ /* CUST_ID_00049 */ /* CUST_ID_00052 */
+static int dsi_panel_drivemode_vgsp_set(struct dsi_panel *panel,
+		enum msm_drive_mode mode)
+{
+	struct dsi_display *pdisp = NULL;
+	unsigned char data = 0;
+	unsigned char addr_value_page[] = {0xF0, 0x55, 0xAA, 0x52, 0x08, 0x01};
+	unsigned char addr_value_vgsp[] = {0xB6, 0x00, 0x00};
+	struct dsi_cmd_desc vgsp_dp_cmd[] = {
+		{{0, MIPI_DSI_GENERIC_LONG_WRITE, 0, 0, 0,
+			sizeof(addr_value_page), addr_value_page,
+			0, NULL}, 0, 0},
+		{{0, MIPI_DSI_GENERIC_LONG_WRITE, 0, 0, 0,
+			sizeof(addr_value_vgsp), addr_value_vgsp,
+			0, NULL}, 0, 0},
+	};
+
+	if (!panel) {
+		return -EINVAL;
+	}
+	pdisp = container_of(panel->host, struct dsi_display, host);
+	if (!pdisp) {
+			DSI_ERR("%s: dsi_display is NULL.\n", __func__);
+		return -EINVAL;
+	}
+
+	data = drm_cmn_get_otp_vgsp();
+	DSI_DEBUG("%s: vgsp update(0x%02x)\n", __func__, data);
+	addr_value_vgsp[2] = data;
+
+	switch (mode) {
+	case MSM_DISPLAY_DRIVE_MODE_NORMAL:
+	case MSM_DISPLAY_DRIVE_MODE_GRADATION_12BIT:
+		vgsp_dp_cmd[1].last_command = true;
+			break;
+		default:
+			break;
+	}
+
+	return drm_cmn_dsi_cmds_transfer(pdisp, vgsp_dp_cmd,
+		ARRAY_SIZE(vgsp_dp_cmd));
+}
+
+int dsi_panel_set_drive_mode(struct dsi_panel *panel,
+		enum msm_drive_mode mode)
+{
+	int rc = 0;
+	int ret = 0;
+	int change_wait = 0;
+	struct dsi_display *pdisp = NULL;
+	struct device *dev = NULL;
+
+	if (!panel) {
+		DSI_ERR("invalid params\n");
+		return -EINVAL;
+	}
+	pdisp = container_of(panel->host, struct dsi_display, host);
+	if (!pdisp) {
+			DSI_ERR("%s: dsi_display is NULL.\n", __func__);
+		return -EINVAL;
+	}
+	if (cancel_delayed_work_sync(&drive_ctx.delayedwk) == true) {
+		DSI_DEBUG("%s: cancel_delayed_work done.\n", __func__);
+	}
+
+	mutex_lock(&panel->panel_lock);
+
+	if (!dsi_panel_initialized(panel)) {
+		DSI_DEBUG("panel not initialized\n");
+		rc = -EINVAL;
+		goto end;
+	}
+
+	dev = &pdisp->ctrl[0].ctrl->pdev->dev;
+	if (atomic_read(&panel->esd_recovery_pending)) {
+		DSI_DEBUG("ESD recovery pending\n");
+		panel->drive_mode = MSM_DISPLAY_DRIVE_MODE_DISP_OFF;
+		if (dev) {
+			drm_notifier_drive_mode(dev);
+		}
+		rc = -EINVAL;
+		goto end;
+	}
+
+	DSI_DEBUG("[%s] drive mode(%d)\n", panel->name, mode);
+
+	if (panel->drive_mode == mode) {
+		DSI_DEBUG("[%s] ignore duplicated drive mode(%d) setting\n", panel->name, mode);
+		goto end;
+	}
+
+	if (mode == MSM_DISPLAY_DRIVE_MODE_DISP_OFF) {
+		dsi_panel_set_drive_mode_sub(panel, mode);
+		goto end;
+	}
+
+	if (panel->drive_mode == MSM_DISPLAY_DRIVE_MODE_SUPER_BRIGHT) {
+		change_wait = drivemode_delayed_ms_exit_mode3;
+	} else if (mode == MSM_DISPLAY_DRIVE_MODE_SUPER_BRIGHT) {
+		change_wait = drivemode_delayed_ms_enter_mode3;
+	} else {
+		change_wait = drivemode_delayed_ms_other;
+	}
+
+	panel->request_drive_mode = mode;
+	ret = queue_delayed_work(drive_ctx.delayedwkq,
+			&drive_ctx.delayedwk,
+			msecs_to_jiffies(change_wait));
+	if (ret == 0) {
+		DSI_DEBUG("%s: failed to queue_work(). ret=%d\n", __func__, ret);
+	}
+
+end:
+	mutex_unlock(&panel->panel_lock);
+	return rc;
+}
+
+static int dsi_panel_set_drive_mode_sub(struct dsi_panel *panel,
+		enum msm_drive_mode mode)
+{
+	int rc = 0;
+	enum msm_drive_mode before_mode = 0;
+	struct dsi_display *pdisp = NULL;
+	struct device *dev = NULL;
+
+	if (!panel) {
+		DSI_ERR("invalid params\n");
+		return -EINVAL;
+	}
+
+	pdisp = container_of(panel->host, struct dsi_display, host);
+	if (!pdisp) {
+			DSI_ERR("%s: dsi_display is NULL.\n", __func__);
+		return -EINVAL;
+	}
+	dev = &pdisp->ctrl[0].ctrl->pdev->dev;
+
+	before_mode = panel->drive_mode;
+	panel->drive_mode = mode;
+
+	if (dev) {
+		drm_notifier_drive_mode(dev);
+	}
+
+	switch (mode) {
+	case MSM_DISPLAY_DRIVE_MODE_DISP_OFF:
+		rc = 0;
+		break;
+	case MSM_DISPLAY_DRIVE_MODE_NORMAL:
+		if (before_mode != MSM_DISPLAY_DRIVE_MODE_DISP_OFF) {
+			rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DRIVE_MODE_NORMAL);
+			rc |= dsi_panel_drivemode_vgsp_set(panel, mode);
+		}
+		break;
+	case MSM_DISPLAY_DRIVE_MODE_GAME:
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DRIVE_MODE_NORMAL);
+		rc |= dsi_panel_drivemode_vgsp_set(panel, mode);
+		rc |= dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DRIVE_MODE_GAME);
+		break;
+	case MSM_DISPLAY_DRIVE_MODE_SUPER_BRIGHT:
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DRIVE_MODE_NORMAL);
+		rc |= dsi_panel_drivemode_vgsp_set(panel, mode);
+		rc |= dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DRIVE_MODE_SUPER_BRIGHT);
+		break;
+	case MSM_DISPLAY_DRIVE_MODE_GRADATION_12BIT:
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DRIVE_MODE_NORMAL);
+		rc |= dsi_panel_drivemode_vgsp_set(panel, mode);
+		break;
+	case MSM_DISPLAY_DRIVE_MODE_HIGH_BRIGHTNESS:
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DRIVE_MODE_NORMAL);
+		rc |= dsi_panel_drivemode_vgsp_set(panel, mode);
+		rc |= dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DRIVE_MODE_HIGH_BRIGHTNESS);
+		break;
+	default:
+		DSI_ERR("drive mode num(%d) not supported\n", mode);
+		rc = -ENOTSUPP;
+		goto error;
+	}
+
+	if (rc) {
+		DSI_ERR("[%s] failed to send DSI_CMD_SET_DRIVE_MODE(%d) cmds, rc=%d\n",
+		       panel->name, mode, rc);
+		panel->drive_mode = before_mode;
+		if (dev) {
+			drm_notifier_drive_mode(dev);
+		}
+		goto error;
+	}
+
+	if (mode != MSM_DISPLAY_DRIVE_MODE_DISP_OFF) {
+		memcpy(&panel->linear_params, &panel->linear_params_table[mode-1],
+			sizeof(struct dsi_panel_linear_params));
+		dsi_panel_update_backlight_drive_mode(panel);
+	}
+
+	switch (mode) {
+	case MSM_DISPLAY_DRIVE_MODE_DISP_OFF:
+		drm_bias_clear_duty_gmm(panel);
+		DSI_DEBUG("%s: drive_mode off.\n", __func__);
+		break;
+	case MSM_DISPLAY_DRIVE_MODE_NORMAL:
+	case MSM_DISPLAY_DRIVE_MODE_GAME:
+	case MSM_DISPLAY_DRIVE_MODE_GRADATION_12BIT:
+		rc = drm_bias_set_duty_gmm(panel);
+		if (rc) {
+			DSI_ERR("[%s] failed to calc duty and gmm, rc=%d\n", __func__, rc);
+			goto error;
+		}
+		drm_bias_best_bias_setting(panel);
+		break;
+	default:
+		rc = drm_bias_set_duty_gmm(panel);
+		if (rc) {
+			DSI_ERR("[%s] failed to calc duty and gmm, rc=%d\n", __func__ ,rc);
+			goto error;
+		}
+		switch (before_mode) {
+		case MSM_DISPLAY_DRIVE_MODE_NORMAL:
+		case MSM_DISPLAY_DRIVE_MODE_GAME:
+		case MSM_DISPLAY_DRIVE_MODE_GRADATION_12BIT:
+			drm_bias_default_bias_setting(panel);
+			break;
+		default:
+			break;
+		}
+		break;
+	}
+error:
+	return rc;
+}
+
+static void dsi_panel_drive_mode_work(struct work_struct *work)
+{
+	struct dsi_panel *panel = NULL;
+	enum msm_drive_mode mode = 0;
+	int rc = 0;
+
+	panel = drive_ctx.panel;
+
+	if (!panel) {
+		DSI_ERR("invalid params\n");
+		return;
+	}
+
+	mutex_lock(&panel->panel_lock);
+	mode = panel->request_drive_mode ;
+	if (!dsi_panel_initialized(panel)) {
+		DSI_DEBUG("panel not initialized\n");
+		rc = -EINVAL;
+		goto error;
+	}
+	if (atomic_read(&panel->esd_recovery_pending)) {
+		DSI_DEBUG("ESD recovery pending\n");
+		rc = -EINVAL;
+		goto error;
+	}
+
+	DSI_DEBUG("[%s] drive mode(%d)\n", panel->name, mode);
+
+	if (panel->drive_mode == mode) {
+		DSI_DEBUG("[%s] ignore duplicated drive mode(%d) setting\n", panel->name, mode);
+		rc = -EINVAL;
+		goto error;
+	}
+
+	rc = dsi_panel_set_drive_mode_sub(panel, mode);
+	if (rc) {
+		DSI_ERR("[%s] failed to dsi_panel_set_drive_mode_sub(%d) cmds, rc=%d\n",
+				panel->name, mode, rc);
+		goto error;
+	}
+error:
+	mutex_unlock(&panel->panel_lock);
+	if (mode == MSM_DISPLAY_DRIVE_MODE_SUPER_BRIGHT) {
+		drm_peak_brightness_ctrl_enable(true);
+	} else {
+		drm_peak_brightness_ctrl_enable(false);
+	}
+	if (!rc) {
+		drm_oneshot_hz_recovery(true);
+	}
+	return;
+}
+
+void dsi_panel_drive_mode_init(struct msm_drm_private *priv)
+{
+	struct msm_kms *kms = NULL;
+	struct sde_kms *sde_kms = NULL;
+	struct dsi_display *display;
+
+	if (!priv) {
+		DSI_ERR("invalid params\n");
+		return;
+	}
+
+	drive_ctx.delayedwkq = create_singlethread_workqueue("drive_mode_work");
+	if (IS_ERR_OR_NULL(drive_ctx.delayedwkq)) {
+		DSI_ERR("%s: Error creating delayedwkq\n", __func__);
+		return;
+	}
+
+	kms = priv->kms;
+	if (kms != NULL) {
+		sde_kms = to_sde_kms(kms);
+		if ((sde_kms->dsi_display_count > 0) &&
+			(sde_kms->dsi_displays != NULL)) {
+			display = sde_kms->dsi_displays[DSI_PRIMARY];
+			if (display == NULL) {
+				DSI_ERR("[%s]failed to display is null\n", __func__);
+			} else if (display->panel) {
+				drive_ctx.panel = display->panel;
+			}
+		} else {
+			DSI_ERR("[%s]failed to dsi_displays count=%d addr=%p\n",
+				__func__, sde_kms->dsi_display_count,
+				sde_kms->dsi_displays);
+		}
+	} else {
+		DSI_ERR("[%s]failed to kms is null\n", __func__);
+	}
+
+	INIT_DELAYED_WORK(&drive_ctx.delayedwk, dsi_panel_drive_mode_work);
+	return;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00031 */ /* CUST_ID_00036 */ /* CUST_ID_00048 */ /* CUST_ID_00052 */
+static struct dsi_panel *to_dsi_panel(struct device *dev)
+{
+	struct platform_device *pdev = to_platform_device(dev);
+	struct dsi_display *display = NULL;
+	struct dsi_panel *panel = NULL;
+
+	display = platform_get_drvdata(pdev);
+	if (!display) {
+		DSI_ERR("%s: dsi_display is null\n",__func__);
+		return NULL;
+	}
+	panel = display->panel;
+	return panel;
+}
+
+static int dsi_panel_get_dev_brightness(struct dsi_panel *panel, u32 *brightness)
+{
+	struct dsi_backlight_config *bl = NULL;
+
+	if (!panel) {
+		DSI_ERR("%s: Invalid input data\n", __func__);
+		return -EINVAL;
+	}
+
+	bl = &panel->bl_config;
+	if (!bl) {
+		DSI_ERR("%s: Invalid bkl_config data\n", __func__);
+		return -EINVAL;
+	}
+
+	*brightness = bl->dev_brightness;
+	return 0;
+}
+
+static int dsi_panel_get_boost(struct dsi_panel *panel,
+					u32 *boost_req, u32 *boosted)
+{
+	struct dsi_backlight_config *bl = NULL;
+
+	if (!panel) {
+		DSI_ERR("%s: Invalid input data\n", __func__);
+		return -EINVAL;
+	}
+	if ((!boost_req) || (!boosted)) {
+		DSI_ERR("%s: Invalid data\n", __func__);
+		return -EINVAL;
+	}
+
+	bl = &panel->bl_config;
+	if (!bl) {
+		DSI_ERR("%s: Invalid bkl_config data\n", __func__);
+		return -EINVAL;
+	}
+
+	*boost_req = bl->curr_boost_req;
+	*boosted = bl->curr_boosted;
+	return 0;
+}
+
+static int dsi_panel_request_boost(struct dsi_panel *panel, u32 onoff)
+{
+	struct dsi_backlight_config *bl = NULL;
+
+	if (!panel) {
+		DSI_ERR("%s: Invalid input data\n", __func__);
+		return -EINVAL;
+	}
+
+	bl = &panel->bl_config;
+	if (!bl) {
+		DSI_ERR("%s: Invalid bkl_config data\n", __func__);
+		return -EINVAL;
+	}
+
+	if ((onoff) && (bl->last_level == 0)) {
+		DSI_DEBUG("%s: skip curr_boost on\n",__func__);
+		return 0;
+	}
+
+	cancel_delayed_work_sync(&panel->curr_boost_work);
+	mutex_lock(&panel->curr_boost_lock);
+	bl->curr_boost_req = (bool)onoff;
+	switch (onoff) {
+	case 0:
+		// boost off
+		break;
+	case 1:
+		bl->boost_mode = DSI_INCAMERA_BOOST_ON;
+		break;
+	default:
+		DSI_ERR("boost_mode chaneged %d Error\n", onoff);
+		mutex_unlock(&panel->curr_boost_lock);
+		return 0;
+	}
+	queue_delayed_work(panel->ordered_workqueue, &panel->curr_boost_work, 0);
+	mutex_unlock(&panel->curr_boost_lock);
+
+	return 0;
+}
+
+static int dsi_panel_bl_boost(struct dsi_panel *panel, u32 onoff)
+{
+	int rc = 0;
+	struct dsi_backlight_config *bl = NULL;
+	u32 bl_lvl;
+
+	if (!panel) {
+		DSI_ERR("%s: Invalid panel data\n", __func__);
+		return -EINVAL;
+	}
+	bl = &panel->bl_config;
+	if (!bl) {
+		DSI_ERR("%s: Invalid bkl_config data\n", __func__);
+		return -EINVAL;
+	}
+	if (bl->boost_mode >= DSI_BOOST_MODE_MAX) {
+		DSI_ERR("%s: Invalid boost_mode data\n",__func__);
+		return -EINVAL;
+	}
+
+	if (!dsi_panel_initialized(panel)) {
+		DSI_ERR("%s:-EINVAL\n",__func__);
+		return -EINVAL;
+	}
+
+	if (onoff) {
+		// curr_boost on
+		bl_lvl = boost_brightness[bl->boost_mode];
+	} else {
+		// curr_boost off
+		bl_lvl = bl->last_level;
+	}
+
+	switch (bl->type) {
+	case DSI_BACKLIGHT_WLED:
+		rc = backlight_device_set_brightness(bl->raw_bd, bl_lvl);
+		break;
+	case DSI_BACKLIGHT_DCS:
+		if (!onoff) {
+			dsi_panel_update_dev_brightness(panel, bl_lvl);
+		}
+		rc = dsi_panel_update_backlight(panel, bl_lvl, true);
+		break;
+	default:
+		DSI_ERR("Backlight type(%d) not supported\n", bl->type);
+		rc = -ENOTSUPP;
+	}
+
+	return rc;
+}
+
+static void dsi_panel_curr_boost_panel_mutex_lock(enum dsi_backlight_type type,
+										struct dsi_panel *panel)
+{
+	if (!panel) {
+		return;
+	}
+
+	switch(type) {
+	case DSI_BACKLIGHT_DCS:
+		mutex_lock(&panel->panel_lock);
+		break;
+	default:
+		break;
+	}
+}
+
+static void dsi_panel_curr_boost_panel_mutex_unlock(enum dsi_backlight_type type,
+										struct dsi_panel *panel)
+{
+	if (!panel) {
+		return;
+	}
+
+	switch(type) {
+	case DSI_BACKLIGHT_DCS:
+		mutex_unlock(&panel->panel_lock);
+		break;
+	default:
+		break;
+	}
+}
+
+static void dsi_panel_curr_boost_work(struct work_struct *work)
+{
+	struct delayed_work *dw = to_delayed_work(work);
+	struct dsi_panel *panel = NULL;
+	struct dsi_backlight_config *bl = NULL;
+	int rc = 0;
+
+	panel = container_of(dw,
+		struct dsi_panel, curr_boost_work);
+	if (!panel) {
+		DSI_ERR("%s: Invalid panel data\n", __func__);
+		return;
+	}
+	bl = &panel->bl_config;
+	if (!bl) {
+		DSI_ERR("%s: Invalid bkl_config data\n", __func__);
+		return;
+	}
+
+	dsi_panel_curr_boost_panel_mutex_lock(bl->type, panel);
+	mutex_lock(&panel->curr_boost_lock);
+
+	if (bl->boost_mode >= DSI_BOOST_MODE_MAX) {
+		DSI_ERR("%s: Invalid boost_mode data\n",__func__);
+		mutex_unlock(&panel->curr_boost_lock);
+		dsi_panel_curr_boost_panel_mutex_unlock(bl->type, panel);
+		return;
+	}
+
+	if (bl->curr_boost_req == true) {
+		bl->curr_boost_req = false;
+		DSI_DEBUG("resuest mode:%d\n", bl->boost_mode);
+		if (bl->last_level) {
+			//set curr_boost on
+			rc = dsi_panel_bl_boost(panel, true);
+			if (!rc) {
+				dsi_panel_update_curr_boosted(panel, true);
+				queue_delayed_work(panel->ordered_workqueue,
+						&panel->curr_boost_work,
+						msecs_to_jiffies(cancel_delay_ms[bl->boost_mode]));
+			} else {
+				DSI_ERR("%s: curr_boost failed err=%d.\n",
+							__func__, rc);
+			}
+		}
+	}
+	else {
+		//set curr_boost off
+		dsi_panel_bl_boost(panel, false);
+		dsi_panel_update_curr_boosted(panel, false);
+	}
+	mutex_unlock(&panel->curr_boost_lock);
+	dsi_panel_curr_boost_panel_mutex_unlock(bl->type, panel);
+	drm_oneshot_hz_recovery(true);
+}
+
+int dsi_panel_boost_work_init(struct dsi_panel *panel, bool Initialize)
+{
+	int rc = 0;
+
+	if (!panel) {
+		DSI_DEBUG("%s: Invalid input data\n", __func__);
+		return -EINVAL;
+	}
+
+	if (Initialize) {
+		mutex_init(&panel->curr_boost_lock);
+		panel->ordered_workqueue =
+			alloc_ordered_workqueue("curr_boost_workqueue", 0);
+		if (!panel->ordered_workqueue) {
+			rc = -ENOMEM;
+			DSI_ERR("%s: alloc_ordered_workqueue failed\n", __func__);
+			return rc;
+		}
+		INIT_DELAYED_WORK(&panel->curr_boost_work, dsi_panel_curr_boost_work);
+	} else {
+		if (panel->ordered_workqueue) {
+			cancel_delayed_work_sync(&panel->curr_boost_work);
+			destroy_workqueue(panel->ordered_workqueue);
+		}
+		mutex_destroy(&panel->curr_boost_lock);
+	}
+	return rc;
+}
+
+static ssize_t dsi_panel_curr_boost_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct dsi_panel *panel = to_dsi_panel(dev);
+	int boost_req = 0;
+	int boosted = 0;
+
+	if (panel) {
+		dsi_panel_get_boost(panel, &boost_req, &boosted);
+	}
+
+	return snprintf(buf,PAGE_SIZE,"req:%d,boosted:%d",
+			boost_req, boosted);
+}
+
+static ssize_t dsi_panel_curr_boost_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct dsi_panel *panel = to_dsi_panel(dev);
+	int data, rc;
+
+	rc = kstrtoint(buf, 10, &data);
+
+	if (panel) {
+		rc = dsi_panel_request_boost(panel, data);
+	}
+
+	return count;
+}
+/* sysfs attributes exported by curr_boost */
+static DEVICE_ATTR(curr_boost, 0664,
+		dsi_panel_curr_boost_show, dsi_panel_curr_boost_store);
+
+static ssize_t dsi_panel_dev_brightness_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct dsi_panel *panel = to_dsi_panel(dev);
+	unsigned int brightness = 0;
+
+	if (panel) {
+		dsi_panel_get_dev_brightness(panel, &brightness);
+	}
+
+	return snprintf(buf,PAGE_SIZE,"%d\n",
+			brightness);
+}
+
+/* sysfs attributes exported by dev_brightness */
+static DEVICE_ATTR(dev_brightness, 0664,
+		dsi_panel_dev_brightness_show, NULL);
+
+static ssize_t dsi_panel_duty_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct dsi_panel *panel = to_dsi_panel(dev);
+	int duty = 0;
+	int gmm = 0;
+
+	if (panel) {
+		duty = panel->duty;
+		gmm = panel->gmm;
+	}
+
+	return snprintf(buf,PAGE_SIZE,"%d,%d\n",duty,gmm);
+}
+
+/* sysfs attributes exported by duty */
+static DEVICE_ATTR(duty, 0664,
+		dsi_panel_duty_show, NULL);
+
+static struct attribute *bl_device_attrs[] = {
+	&dev_attr_curr_boost.attr,
+	&dev_attr_dev_brightness.attr,
+	&dev_attr_duty.attr,
+	NULL,
+};
+
+static struct attribute_group bl_device_group = {
+	.name = "backlight",
+	.attrs = bl_device_attrs,
+};
+
+/**
+ * sysfs create file
+ */
+static int dsi_panel_create_sysfs(struct dsi_panel *panel)
+{
+	int rc = 0;
+	struct device *dev = NULL;
+
+	if (!panel || !panel->parent) {
+		DSI_ERR("%s: Invalid dsi_panel\n", __func__);
+		return -EINVAL;
+	}
+
+	dev = panel->parent;
+	if (dev) {
+		DSI_DEBUG("%s: device_name = [%s]\n", __func__, dev->kobj.name);
+		rc = sysfs_create_group(&dev->kobj,
+					&bl_device_group);
+		if (rc) {
+			DSI_ERR("%s: sysfs group creation failed, rc=%d\n", __func__, rc);
+		}
+	}
+
+	return rc;
+}
+
+/**
+ * sysfs remove file
+ */
+static void dsi_panel_remove_sysfs(struct dsi_panel *panel)
+{
+	struct device *dev = NULL;
+
+	if (!panel || !panel->parent) {
+		DSI_ERR("%s: Invalid dsi_panel\n", __func__);
+	}
+
+	dev = panel->parent;
+	if (dev) {
+		sysfs_remove_group(&dev->kobj, &bl_device_group);
+	}
+}
+#endif /* CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
+static int dsi_panel_parse_therm(struct dsi_panel *panel)
+{
+	int rc = 0;
+	struct device *dev = NULL;
+
+	if (!panel || !panel->parent) {
+		DSI_ERR("%s: Invalid dsi_panel\n", __func__);
+		return -EINVAL;
+	}
+
+	dev = panel->parent;
+
+	rc = of_property_match_string(dev->of_node,
+			"io-channel-names", "pm8350_lcd_therm");
+	if (rc < 0) {
+		DSI_ERR("%s: of_property_match_string rc=%d\n", __func__, rc);
+		return 0;
+	}
+
+	DSI_DEBUG("%s: device_name = [%s]\n", __func__, dev->kobj.name);
+	panel->display_therm = iio_channel_get(dev, "pm8350_lcd_therm");
+	if (IS_ERR(panel->display_therm)) {
+		rc = PTR_ERR(panel->display_therm);
+		if (rc != -EPROBE_DEFER)
+			DSI_ERR("%s: error iio_channel_get\n", __func__);
+		panel->display_therm = NULL;
+	}
+
+	return rc;
+}
+#endif /* CONFIG_SHARP_DISPLAY */

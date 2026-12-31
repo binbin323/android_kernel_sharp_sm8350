@@ -157,4 +157,18 @@ msm_drm-$(CONFIG_MSM_SDE_ROTATOR) += ../rotator/sde_rotator_dev.o \
 
 obj-$(CONFIG_DISPLAY_BUILD)	+= msm_drm.o
 
+msm_drm-$(CONFIG_SHARP_DISPLAY) += \
+	sharp/drm_proc.o \
+	sharp/drm_diag.o \
+	sharp/drm_cmn.o \
+	sharp/drm_notify.o \
+	sharp/drm_det.o \
+	sharp/drm_bias.o \
+	sharp/drm_voltage_control.o \
+	sharp/drm_oneshot.o \
+	sharp/drm_peak_brightness_ctrl.o \
+	sharp/drm_gmm.o \
+
+msm_drm-$(CONFIG_DEBUG_FS) += sharp/drm_fps_debugfs.o
+
 obj-$(CONFIG_DRM_FBDEV_EMULATION) += msm_fbdev.o

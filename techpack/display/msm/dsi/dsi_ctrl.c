@@ -122,6 +122,47 @@ static ssize_t debugfs_state_info_read(struct file *file,
 			dsi_ctrl->clk_freq.pix_clk_rate,
 			dsi_ctrl->clk_freq.esc_clk_rate);
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00006 */
+	/* Dump Video Timing */
+	len += snprintf((buf + len), (SZ_4K - len), "\nVideo Timing:\n");
+	len += snprintf((buf + len), (SZ_4K - len),
+			"\th_active        = %u\n",
+			dsi_ctrl->host_config.video_timing.h_active       );
+	len += snprintf((buf + len), (SZ_4K - len),
+			"\th_back_porch    = %u\n",
+			dsi_ctrl->host_config.video_timing.h_back_porch   );
+	len += snprintf((buf + len), (SZ_4K - len),
+			"\th_sync_width    = %u\n",
+			dsi_ctrl->host_config.video_timing.h_sync_width   );
+	len += snprintf((buf + len), (SZ_4K - len),
+			"\th_front_porch   = %u\n",
+			dsi_ctrl->host_config.video_timing.h_front_porch  );
+	len += snprintf((buf + len), (SZ_4K - len),
+			"\th_skew          = %u\n",
+			dsi_ctrl->host_config.video_timing.h_skew         );
+	len += snprintf((buf + len), (SZ_4K - len),
+			"\th_sync_polarity = %d\n",
+			dsi_ctrl->host_config.video_timing.h_sync_polarity);
+	len += snprintf((buf + len), (SZ_4K - len),
+			"\tv_active        = %u\n",
+			dsi_ctrl->host_config.video_timing.v_active       );
+	len += snprintf((buf + len), (SZ_4K - len),
+			"\tv_back_porch    = %u\n",
+			dsi_ctrl->host_config.video_timing.v_back_porch   );
+	len += snprintf((buf + len), (SZ_4K - len),
+			"\tv_sync_width    = %u\n",
+			dsi_ctrl->host_config.video_timing.v_sync_width   );
+	len += snprintf((buf + len), (SZ_4K - len),
+			"\tv_front_porch   = %u\n",
+			dsi_ctrl->host_config.video_timing.v_front_porch  );
+	len += snprintf((buf + len), (SZ_4K - len),
+			"\tv_sync_polarity = %d\n",
+			dsi_ctrl->host_config.video_timing.v_sync_polarity);
+	len += snprintf((buf + len), (SZ_4K - len),
+			"\trefresh_rate    = %u\n",
+			dsi_ctrl->host_config.video_timing.refresh_rate   );
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	if (len > count)
 		len = count;
 
@@ -1487,6 +1528,41 @@ static void dsi_ctrl_validate_msg_flags(struct dsi_ctrl *dsi_ctrl,
 		!(msg->flags & MIPI_DSI_MSG_ASYNC_OVERRIDE))
 		*flags &= ~DSI_CTRL_CMD_ASYNC_WAIT;
 }
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00005 */
+#define TX_DUMP_MAXLEN 130
+
+static void dsi_message_tx_dump(const struct mipi_dsi_msg *msg)
+{
+	char* pos;
+	char tmp[4];
+	char str[TX_DUMP_MAXLEN*3+1];
+	int i;
+
+	if (msg == NULL)
+		return;
+	pos = (char*)(msg->tx_buf);
+
+	if ((pos != NULL) &&
+		(msg->tx_len <= TX_DUMP_MAXLEN)) {
+		if ((int)msg->tx_len == (int)1) {
+			DRM_DEBUG_DSI("%s: type = %02x(%s), addr = %02x", __func__, msg->type, (msg->flags & MIPI_DSI_MSG_USE_LPM) ? "LP" : "HS", *pos);
+		} else {
+			char* buf = str;
+			memset(tmp, 0, sizeof(tmp));
+			memset(str, 0, sizeof(str));
+			for (i = 1; i < (int)msg->tx_len; i++) {
+				if ((pos + i) == NULL)
+					return;
+				snprintf(tmp, 4, " %02x", *(pos + i));
+				memcpy(buf, tmp, 3);
+				buf += 3;
+			}
+			DRM_DEBUG_DSI("%s: type = %02x(%s), addr = %02x, value =%s", __func__, msg->type, (msg->flags & MIPI_DSI_MSG_USE_LPM) ? "LP" : "HS", *pos, str);
+		}
+	}
+	return;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
 
 /**
  * dsi_ctrl_clear_slave_dma_status -   API to clear slave DMA status
@@ -1534,6 +1610,12 @@ static int dsi_message_tx(struct dsi_ctrl *dsi_ctrl,
 	u32 cnt = 0;
 	u8 *cmdbuf;
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00005 */
+	if (drm_debug & DRM_UT_DSI) {
+		dsi_message_tx_dump(msg);
+	}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 	/* Select the tx mode to transfer the command */
 	dsi_message_setup_tx_mode(dsi_ctrl, msg->tx_len, flags);
 
@@ -1553,9 +1635,14 @@ static int dsi_message_tx(struct dsi_ctrl *dsi_ctrl,
 	if (dsi_ctrl->dma_wait_queued)
 		dsi_ctrl_flush_cmd_dma_queue(dsi_ctrl);
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00051 */
+	if (0)
+		dsi_ctrl_clear_slave_dma_status(dsi_ctrl, *flags);
+#else
 	if ((*flags & DSI_CTRL_CMD_BROADCAST) &&
 			(!(*flags & DSI_CTRL_CMD_BROADCAST_MASTER)))
 		dsi_ctrl_clear_slave_dma_status(dsi_ctrl, *flags);
+#endif /* CONFIG_SHARP_DISPLAY */
 
 	if (*flags & DSI_CTRL_CMD_NON_EMBEDDED_MODE) {
 		cmd_mem.offset = dsi_ctrl->cmd_buffer_iova;

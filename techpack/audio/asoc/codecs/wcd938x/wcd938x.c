@@ -20,6 +20,9 @@
 #include <asoc/msm-cdc-pinctrl.h>
 #include <asoc/msm-cdc-supply.h>
 #include <dt-bindings/sound/audio-codec-port-types.h>
+/* SH_AUDIO_DRIVER -> */ /* R#346516 */
+#include <linux/reboot.h>
+/* SH_AUDIO_DRIVER <- */ /* R#346516 */
 
 #include "wcd938x-registers.h"
 #include "wcd938x.h"
@@ -41,6 +44,9 @@
 #define ADC_MODE_VAL_ULP2     0x0B
 
 #define NUM_ATTEMPTS 5
+/* SH_AUDIO_DRIVER -> */ /* R#346516 */
+#define NUM_WCD938X_BIND_MAX 5
+/* SH_AUDIO_DRIVER <- */ /* R#346516 */
 
 #define DAPM_MICBIAS1_STANDALONE "MIC BIAS1 Standalone"
 #define DAPM_MICBIAS2_STANDALONE "MIC BIAS2 Standalone"
@@ -99,6 +105,10 @@ static u8 tx_mode_bit[] = {
 	[ADC_MODE_ULP1] = 0x10,
 	[ADC_MODE_ULP2] = 0x20,
 };
+
+/* SH_AUDIO_DRIVER -> */ /* R#346516 */
+static int num_wcd938x_bind = 0;
+/* SH_AUDIO_DRIVER <- */ /* R#346516 */
 
 static const DECLARE_TLV_DB_SCALE(line_gain, 0, 7, 1);
 static const DECLARE_TLV_DB_SCALE(analog_gain, 0, 25, 1);
@@ -2895,6 +2905,44 @@ static int wcd938x_tx_master_ch_put(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+
+
+/* SH_AUDIO_DRIVER -> */ /* A-006 */
+static int wcd938x_headset_status_get(struct snd_kcontrol *kcontrol,
+				 struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_soc_kcontrol_component(kcontrol);
+	struct wcd938x_priv *wcd938x = snd_soc_component_get_drvdata(component);
+	struct wcd_mbhc mbhc = wcd938x->mbhc->wcd_mbhc;
+	dev_dbg(component->dev, "mbhc.headset_jack.status is %d",mbhc.headset_jack.status);
+	ucontrol->value.integer.value[0] = mbhc.headset_jack.status;
+	return 0;
+}
+
+static int wcd938x_headset_status_put(struct snd_kcontrol *kcontrol,
+				 struct snd_ctl_elem_value *ucontrol)
+{
+	return 0;
+}
+
+static int wcd938x_button_status_get(struct snd_kcontrol *kcontrol,
+				 struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_soc_kcontrol_component(kcontrol);
+	struct wcd938x_priv *wcd938x = snd_soc_component_get_drvdata(component);
+	struct wcd_mbhc mbhc = wcd938x->mbhc->wcd_mbhc;
+	dev_dbg(component->dev, "mbhc.button_jack.status is %d",mbhc.button_jack.status);
+	ucontrol->value.integer.value[0] = mbhc.button_jack.status;
+	return 0;
+}
+
+static int wcd938x_button_status_put(struct snd_kcontrol *kcontrol,
+				 struct snd_ctl_elem_value *ucontrol)
+{
+	return 0;
+}
+/* SH_AUDIO_DRIVER <- */ /* A-006 */
+
 static int wcd938x_bcs_get(struct snd_kcontrol *kcontrol,
 				 struct snd_ctl_elem_value *ucontrol)
 {
@@ -2961,6 +3009,24 @@ static const char * const rx_hph_mode_mux_text[] = {
 	"CLS_H_INVALID", "CLS_H_HIFI", "CLS_H_LP", "CLS_AB", "CLS_H_LOHIFI",
 	"CLS_H_ULP", "CLS_AB_HIFI", "CLS_AB_LP", "CLS_AB_LOHIFI",
 };
+
+/* SH_AUDIO_DRIVER -> */ /* A-006 */
+static const char * const button_status_text[] = {
+	"OFF", "ON",
+};
+
+static const struct soc_enum button_status_enum =
+	SOC_ENUM_SINGLE_EXT(ARRAY_SIZE(button_status_text),
+			    button_status_text);
+
+static const char * const headset_status_text[] = {
+	"UNINSERTED", "INSERTED",
+};
+
+static const struct soc_enum headset_status_enum =
+	SOC_ENUM_SINGLE_EXT(ARRAY_SIZE(headset_status_text),
+			    headset_status_text);
+/* SH_AUDIO_DRIVER <- */ /* A-006 */
 
 static const struct soc_enum rx_hph_mode_mux_enum =
 	SOC_ENUM_SINGLE_EXT(ARRAY_SIZE(rx_hph_mode_mux_text),
@@ -3045,6 +3111,12 @@ static const struct snd_kcontrol_new wcd938x_snd_controls[] = {
 			wcd938x_tx_master_ch_get, wcd938x_tx_master_ch_put),
 	SOC_ENUM_EXT("DMIC7 ChMap", tx_master_ch_enum,
 			wcd938x_tx_master_ch_get, wcd938x_tx_master_ch_put),
+/* SH_AUDIO_DRIVER -> */ /* A-006 */
+	SOC_ENUM_EXT("WCD Headset status", headset_status_enum,
+			wcd938x_headset_status_get, wcd938x_headset_status_put),
+	SOC_ENUM_EXT("WCD button status", button_status_enum,
+			wcd938x_button_status_get, wcd938x_button_status_put),
+/* SH_AUDIO_DRIVER <- */ /* A-006 */
 };
 
 static const struct snd_kcontrol_new adc1_switch[] = {
@@ -4129,8 +4201,18 @@ static int wcd938x_bind(struct device *dev)
 	if (ret) {
 		dev_err(dev, "%s: Slave bind failed, ret = %d\n",
 			__func__, ret);
+/* SH_AUDIO_DRIVER -> */ /* R#346516 */
+		if (ret == -EPROBE_DEFER && (++num_wcd938x_bind >= NUM_WCD938X_BIND_MAX)) {
+			dev_err(dev, "%s:  restart system", __func__);
+			num_wcd938x_bind = 0;
+			panic("reboot system");
+		}
+/* SH_AUDIO_DRIVER <- */ /* R#346516 */
 		return ret;
 	}
+/* SH_AUDIO_DRIVER -> */ /* R#346516 */
+	num_wcd938x_bind = 0;
+/* SH_AUDIO_DRIVER <- */ /* R#346516 */
 
 	wcd938x->rx_swr_dev = get_matching_swr_slave_device(pdata->rx_slave);
 	if (!wcd938x->rx_swr_dev) {

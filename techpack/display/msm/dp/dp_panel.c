@@ -3037,7 +3037,11 @@ struct dp_panel *dp_panel_get(struct dp_panel_in *in)
 
 	dp_panel = &panel->dp_panel;
 	dp_panel->max_bw_code = DP_LINK_BW_8_1;
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00039 */
+	dp_panel->spd_enabled = false;
+#else /* CONFIG_SHARP_DISPLAY */
 	dp_panel->spd_enabled = true;
+#endif /* CONFIG_SHARP_DISPLAY */
 	dp_panel->link_bw_code = 0;
 	dp_panel->lane_count = 0;
 	memcpy(panel->spd_vendor_name, vendor_name, (sizeof(u8) * 8));

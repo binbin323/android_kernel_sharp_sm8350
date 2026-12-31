@@ -20,6 +20,11 @@
 #include <linux/workqueue.h>
 #include <linux/debugfs.h>
 #include <linux/kmemleak.h>
+#ifdef CONFIG_USB_ANDROID_SHARP_CUST
+#include "soc/qcom/sh_smem.h"
+
+extern int shusb_qxdm_ena_flag;
+#endif /* CONFIG_USB_ANDROID_SHARP_CUST */
 
 #define MAX_INST_NAME_LEN	40
 
@@ -950,6 +955,31 @@ static inline void fdiag_debugfs_init(void) {}
 static inline void fdiag_debugfs_remove(void) {}
 #endif
 
+/* 2016.11.11 USB ADD START */
+#ifdef CONFIG_USB_ANDROID_SHARP_CUST
+int diag_opts_get_diag_enable_from_smem(void)
+{
+	int smem_diag_enable = 0;
+
+	smem_diag_enable = shusb_qxdm_ena_flag;
+#ifdef CONFIG_USB_DEBUG_SHARP_LOG
+	pr_info("%s: diag_enable smem:%d\n", __func__, smem_diag_enable);
+#endif /* CONFIG_USB_DEBUG_SHARP_LOG */
+	return !!smem_diag_enable;
+}
+EXPORT_SYMBOL_GPL(diag_opts_get_diag_enable_from_smem);
+#endif /* CONFIG_USB_ANDROID_SHARP_CUST */
+/* 2016.11.11 USB ADD END */
+
+#ifdef CONFIG_USB_ANDROID_SHARP_SERIALS
+static ssize_t diag_opts_enable_show(struct config_item *item, char *page)
+{
+	return snprintf(page, PAGE_SIZE, "%d\n", diag_opts_get_diag_enable_from_smem());
+}
+
+CONFIGFS_ATTR_RO(diag_opts_, enable);
+#endif /* CONFIG_USB_ANDROID_SHARP_SERIALS */
+
 static void diag_opts_release(struct config_item *item)
 {
 	struct diag_opts *opts = to_diag_opts(item);
@@ -1047,6 +1077,9 @@ static ssize_t diag_serial_store(struct config_item *item, const char *page,
 CONFIGFS_ATTR(diag_, serial);
 
 static struct configfs_attribute *diag_attrs[] = {
+#ifdef CONFIG_USB_ANDROID_SHARP_SERIALS
+	&diag_opts_attr_enable,
+#endif /* CONFIG_USB_ANDROID_SHARP_SERIALS */
 	&diag_attr_pid,
 	&diag_attr_serial,
 	NULL,

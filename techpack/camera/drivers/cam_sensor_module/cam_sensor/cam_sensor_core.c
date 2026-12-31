@@ -12,6 +12,10 @@
 #include "cam_common_util.h"
 #include "cam_packet_util.h"
 
+/* SHLOCAL_CAMERA_DRIVERS-> */
+#ifdef CONFIG_SHARP_SHTERM
+#include <misc/shterm_k.h>
+#endif /* CONFIG_SHARP_SHTERM */
 
 static int cam_sensor_update_req_mgr(
 	struct cam_sensor_ctrl_t *s_ctrl,
@@ -1218,6 +1222,20 @@ int cam_sensor_power_up(struct cam_sensor_ctrl_t *s_ctrl)
 		goto cci_failure;
 	}
 
+#ifdef CONFIG_SHARP_SHTERM
+	{
+		struct cam_camera_slave_info *slave_info;
+
+		slave_info = &(s_ctrl->sensordata->slave_info);
+		if((slave_info->sensor_id == 0x2010) || (slave_info->sensor_id == 0x0096)){
+			shterm_k_set_info( SHTERM_INFO_CAMERA,  1 );
+		} else {
+			shterm_k_set_info( SHTERM_INFO_SUBCAMERA,  1 );
+		}
+	}
+#endif /* CONFIG_SHARP_SHTERM */
+/* SHLOCAL_CAMERA_DRIVERS<- */
+
 	return rc;
 cci_failure:
 	if (cam_sensor_util_power_down(power_info, soc_info))
@@ -1245,6 +1263,21 @@ int cam_sensor_power_down(struct cam_sensor_ctrl_t *s_ctrl)
 		CAM_ERR(CAM_SENSOR, "failed: power_info %pK", power_info);
 		return -EINVAL;
 	}
+
+#ifdef CONFIG_SHARP_SHTERM
+	{
+		struct cam_camera_slave_info *slave_info;
+
+		slave_info = &(s_ctrl->sensordata->slave_info);
+		if((slave_info->sensor_id == 0x2010) || (slave_info->sensor_id == 0x0096)){
+			shterm_k_set_info( SHTERM_INFO_CAMERA, 0 );
+		} else {
+			shterm_k_set_info( SHTERM_INFO_SUBCAMERA, 0 );
+		}
+	}
+#endif /* CONFIG_SHARP_SHTERM */
+/* SHLOCAL_CAMERA_DRIVERS<- */
+
 	rc = cam_sensor_util_power_down(power_info, soc_info);
 	if (rc < 0) {
 		CAM_ERR(CAM_SENSOR, "power down the core is failed:%d", rc);

@@ -9,6 +9,11 @@ config CNSS2
 	  This driver also adds support to integrate WLAN module to subsystem
 	  restart framework.
 
+config CNSS2_SH_CUSTOMIZE
+	bool "Sharp customize for CNSS2 driver"
+	depends on CNSS2
+	default n
+
 config CNSS2_DEBUG
 	bool "CNSS2 Platform Driver Debug Support"
 	depends on CNSS2

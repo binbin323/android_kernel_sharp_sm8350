@@ -45,6 +45,9 @@ KERN_MAKE_ARGS="ARCH=$ARCH \
 
 # Allyes fragment temporarily created on GKI config fragment
 QCOM_GKI_ALLYES_FRAG=${CONFIGS_DIR}/${PLATFORM_NAME}_ALLYES_GKI.config
+#SH_BSP_CUST_Add Start
+SHARP_GKI_ALLYES_FRAG=${CONFIGS_DIR}/${SHARP_NAME}_ALLYES_GKI.config
+#SH_BSP_CUST_Add End
 
 if [[ "${REQUIRED_DEFCONFIG}" == *"gki"* ]]; then
 if [ ! -f "${QCOM_GKI_FRAG}" ]; then
@@ -54,6 +57,16 @@ fi
 fi
 
 FINAL_DEFCONFIG_BLEND=""
+
+#SH_BSP_CUST_Add Start
+case "$REQUIRED_DEFCONFIG" in
+	${PLATFORM_NAME}-qgki-debug_defconfig )
+		;&	# Intentional fallthrough
+	${PLATFORM_NAME}-qgki-consolidate_defconfig )
+		FINAL_DEFCONFIG_BLEND+=" $SHARP_DEBUG_FRAG"
+		;;
+esac
+#SH_BSP_CUST_Add End
 
 case "$REQUIRED_DEFCONFIG" in
 	${PLATFORM_NAME}-qgki-debug_defconfig )
@@ -66,11 +79,21 @@ case "$REQUIRED_DEFCONFIG" in
 		# DEBUG_FS fragment.
 		FINAL_DEFCONFIG_BLEND+=" $QCOM_DEBUG_FS_FRAG"
 
+#SH_BSP_CUST_Add Start
+		FINAL_DEFCONFIG_BLEND+=" $SHARP_QGKI_FRAG"
+#SH_BSP_CUST_Add End
 		FINAL_DEFCONFIG_BLEND+=" $QCOM_QGKI_FRAG"
+#SH_BSP_CUST_Add Start
+		${SCRIPTS_ROOT}/fragment_allyesconfig.sh $SHARP_GKI_FRAG $SHARP_GKI_ALLYES_FRAG
+		FINAL_DEFCONFIG_BLEND+=" $SHARP_GKI_ALLYES_FRAG"
+#SH_BSP_CUST_Add End
 		${SCRIPTS_ROOT}/fragment_allyesconfig.sh $QCOM_GKI_FRAG $QCOM_GKI_ALLYES_FRAG
 		FINAL_DEFCONFIG_BLEND+=" $QCOM_GKI_ALLYES_FRAG "
 		;;
 	${PLATFORM_NAME}-gki_defconfig )
+#SH_BSP_CUST_Add Start
+		FINAL_DEFCONFIG_BLEND+=" $SHARP_GKI_FRAG "	
+#SH_BSP_CUST_Add End
 		FINAL_DEFCONFIG_BLEND+=" $QCOM_GKI_FRAG "
 		;;
 	${PLATFORM_NAME}-debug_defconfig )
@@ -96,4 +119,7 @@ ${MAKE_PATH}make $KERN_MAKE_ARGS savedefconfig
 mv defconfig $CONFIGS_DIR/$REQUIRED_DEFCONFIG
 
 # Cleanup the allyes config fragment and other generated files
-rm -rf $QCOM_GKI_ALLYES_FRAG .config include/config/ include/generated/ arch/$ARCH/include/generated/
+#SH_BSP_CUST Mod Start
+#rm -rf $QCOM_GKI_ALLYES_FRAG .config include/config/ include/generated/ arch/$ARCH/include/generated/
+rm -rf $QCOM_GKI_ALLYES_FRAG .config include/config/ include/generated/ arch/$ARCH/include/generated/ $SHARP_GKI_ALLYES_FRAG
+#SH_BSP_CUST Mod End

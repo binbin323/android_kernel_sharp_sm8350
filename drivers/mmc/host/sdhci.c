@@ -50,6 +50,11 @@ static void sdhci_enable_preset_value(struct sdhci_host *host, bool enable);
 
 static bool sdhci_send_command(struct sdhci_host *host, struct mmc_command *cmd);
 
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+#include "../core/mmc_sd_battlog.h"
+static u32 mmc_sd_err_cmd = 0;
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
+
 void sdhci_dumpregs(struct sdhci_host *host)
 {
 	mmc_log_string(host->mmc,
@@ -1416,6 +1421,11 @@ static bool sdhci_send_command(struct sdhci_host *host, struct mmc_command *cmd)
 	unsigned long timeout;
 
 	WARN_ON(host->cmd);
+
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+	if (host->mmc->card && (mmc_card_sd(host->mmc->card)))
+		mmc_sd_err_cmd = cmd->opcode;
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
 
 	/* Initially, a command has no error */
 	cmd->error = 0;
@@ -2962,6 +2972,10 @@ static void sdhci_timeout_timer(struct timer_list *t)
 			"Timeout waiting for hardware cmd interrupt.\n");
 		sdhci_dumpregs(host);
 
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+		mmc_sd_set_err_cmd_type(host->mmc, mmc_sd_err_cmd, _REQ_TIMEOUT);
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
+
 		host->cmd->error = -ETIMEDOUT;
 		sdhci_finish_mrq(host, host->cmd->mrq);
 	}
@@ -2987,6 +3001,10 @@ static void sdhci_timeout_data_timer(struct timer_list *t)
 		       mmc_hostname(host->mmc));
 		mmc_log_string(host->mmc, "Timeout waiting for hardware interrupt.\n");
 		sdhci_dumpregs(host);
+
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+		mmc_sd_set_err_cmd_type(host->mmc, mmc_sd_err_cmd, _REQ_TIMEOUT);
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
 
 		if (host->data) {
 			host->data->error = -ETIMEDOUT;
@@ -3057,6 +3075,14 @@ static void sdhci_cmd_irq(struct sdhci_host *host, u32 intmask, u32 *intmask_p)
 			host->mmc->err_stats[MMC_ERR_CMD_CRC]++;
 #endif
 		}
+
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+		if (intmask & SDHCI_INT_TIMEOUT)
+			 mmc_sd_set_err_cmd_type(host->mmc, mmc_sd_err_cmd, _CMD_TIMEOUT);
+		else if (intmask & SDHCI_INT_CRC)
+			mmc_sd_set_err_cmd_type(host->mmc, mmc_sd_err_cmd, _CMD_CRC_ERROR);
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
+
 		/* Treat data command CRC error the same as data CRC error */
 		if (host->cmd->data &&
 		    (intmask & (SDHCI_INT_CRC | SDHCI_INT_TIMEOUT)) ==
@@ -3216,6 +3242,16 @@ static void sdhci_data_irq(struct sdhci_host *host, u32 intmask)
 		if (host->ops->adma_workaround)
 			host->ops->adma_workaround(host, intmask);
 	}
+
+#if defined(CONFIG_SHARP_MMC_SD_BATTLOG) && defined(CONFIG_SHARP_SHTERM)
+	if (intmask & SDHCI_INT_DATA_TIMEOUT)
+		mmc_sd_set_err_cmd_type(host->mmc, mmc_sd_err_cmd, _DATA_TIMEOUT);
+	else if ((intmask & SDHCI_INT_DATA_CRC) &&
+				SDHCI_GET_CMD(sdhci_readw(host, SDHCI_COMMAND))
+				!= MMC_BUS_TEST_R)
+		mmc_sd_set_err_cmd_type(host->mmc, mmc_sd_err_cmd,
+									_DATA_CRC_ERROR);
+#endif /* CONFIG_SHARP_MMC_SD_BATTLOG && CONFIG_SHARP_SHTERM */
 
 	if (host->data->error)
 		sdhci_finish_data(host);

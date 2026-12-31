@@ -978,6 +978,14 @@ static struct qpnp_pon_config *qpnp_get_cfg(struct qpnp_pon *pon, u32 pon_type)
 	return NULL;
 }
 
+#if defined(CONFIG_QPNP_SCPOWER_ON) || defined(CONFIG_INPUT_QPNP_SCPOWER_ON)
+static uint powerkey_count;
+module_param(powerkey_count, uint, 0644);
+
+static uint volumeupkey_count;
+module_param(volumeupkey_count, uint, 0644);
+#endif /* CONFIG_QPNP_SCPOWER_ON || CONFIG_INPUT_QPNP_SCPOWER_ON */
+
 static int qpnp_pon_input_dispatch(struct qpnp_pon *pon, u32 pon_type)
 {
 	struct qpnp_pon_config *cfg = NULL;
@@ -1014,11 +1022,20 @@ static int qpnp_pon_input_dispatch(struct qpnp_pon *pon, u32 pon_type)
 		pon_rt_bit = is_pon_gen3(pon)
 				? QPNP_PON_GEN3_KPDPWR_N_SET
 				: QPNP_PON_KPDPWR_N_SET;
+#if defined(CONFIG_QPNP_SCPOWER_ON) || defined(CONFIG_INPUT_QPNP_SCPOWER_ON)
+		printk(KERN_INFO "pwrkey: %s\n", (pon_rt_sts & pon_rt_bit) ? "press" : "release");
+		if (pon_rt_sts & pon_rt_bit)
+			powerkey_count++;
+#endif /* CONFIG_QPNP_SCPOWER_ON || CONFIG_INPUT_QPNP_SCPOWER_ON */
 		break;
 	case PON_RESIN:
 		pon_rt_bit = is_pon_gen3(pon)
 				? QPNP_PON_GEN3_RESIN_N_SET
 				: QPNP_PON_RESIN_N_SET;
+#if defined(CONFIG_QPNP_SCPOWER_ON) || defined(CONFIG_INPUT_QPNP_SCPOWER_ON)
+		if (pon_rt_sts & pon_rt_bit)
+			volumeupkey_count++;
+#endif /* CONFIG_QPNP_SCPOWER_ON || CONFIG_INPUT_QPNP_SCPOWER_ON */
 		break;
 	case PON_CBLPWR:
 		pon_rt_bit = QPNP_PON_CBLPWR_N_SET;
@@ -2459,6 +2476,9 @@ static int qpnp_pon_probe(struct platform_device *pdev)
 	rc = qpnp_pon_get_dbc(pon, &pon->dbc_time_us);
 	if (rc)
 		return rc;
+
+	/* pon-dbc-delay 15625usec */
+	pon->dbc_time_us = 15625;
 
 	pon->kpdpwr_dbc_enable = of_property_read_bool(dev->of_node,
 						"qcom,kpdpwr-sw-debounce");

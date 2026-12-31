@@ -29,6 +29,10 @@
 #include <linux/spinlock.h>
 #include <dt-bindings/input/gpio-keys.h>
 
+#ifdef CONFIG_KEYBOARD_GPIO_CUST_SC
+#define COUNT_BUF_SIZE 16
+#endif /* CONFIG_KEYBOARD_GPIO_CUST_SC */
+
 struct gpio_button_data {
 	const struct gpio_keys_button *button;
 	struct input_dev *input;
@@ -48,6 +52,9 @@ struct gpio_button_data {
 	bool disabled;
 	bool key_pressed;
 	bool suspended;
+#ifdef CONFIG_KEYBOARD_GPIO_CUST_SC
+	u32 count;
+#endif /* CONFIG_KEYBOARD_GPIO_CUST_SC */
 };
 
 struct gpio_keys_drvdata {
@@ -344,11 +351,99 @@ static DEVICE_ATTR(disabled_switches, S_IWUSR | S_IRUGO,
 		   gpio_keys_show_disabled_switches,
 		   gpio_keys_store_disabled_switches);
 
+#ifdef CONFIG_KEYBOARD_GPIO_CUST_SC
+static ssize_t gpio_keys_count_attr_show_helper(struct gpio_keys_drvdata *ddata,
+						char *buf, unsigned int code)
+{
+	int i;
+
+	for (i = 0; i < ddata->pdata->nbuttons; i++) {
+		struct gpio_button_data *bdata = &ddata->data[i];
+		if (*bdata->code == code) {
+			return snprintf(buf, COUNT_BUF_SIZE, "%d", bdata->count);
+		}
+	}
+
+	return -EINVAL;
+}
+
+static ssize_t gpio_keys_count_attr_store_helper(struct gpio_keys_drvdata *ddata,
+						const char *buf, unsigned int code)
+{
+	u32 value;
+	ssize_t error = 0;
+	int i;
+
+	for (i = 0; i < ddata->pdata->nbuttons; i++) {
+		struct gpio_button_data *bdata = &ddata->data[i];
+		if (*bdata->code == code) {
+			error = kstrtou32(buf, 10, &value);
+			if (error)
+				goto out;
+			bdata->count = value;
+			break;
+		}
+	}
+
+out:
+	return error;
+}
+
+#define ATTR_SHOW_FN_COUNT(code)					\
+static ssize_t gpio_keys_show_count_##code(struct device *dev,		\
+				     struct device_attribute *attr,	\
+				     char *buf)				\
+{									\
+	struct platform_device *pdev = to_platform_device(dev);		\
+	struct gpio_keys_drvdata *ddata = platform_get_drvdata(pdev);	\
+									\
+	return gpio_keys_count_attr_show_helper(ddata, buf, code);	\
+}
+
+ATTR_SHOW_FN_COUNT(KEY_VOLUMEDOWN);
+ATTR_SHOW_FN_COUNT(KEY_VOICESEARCH);
+
+#define ATTR_STORE_FN_COUNT(code)					\
+static ssize_t gpio_keys_store_count_##code(struct device *dev,		\
+					struct device_attribute *attr,	\
+					const char *buf,		\
+					size_t count)			\
+{									\
+	struct platform_device *pdev = to_platform_device(dev);		\
+	struct gpio_keys_drvdata *ddata = platform_get_drvdata(pdev);	\
+	int rc;								\
+									\
+	if (count > COUNT_BUF_SIZE)					\
+		return -EINVAL;						\
+	rc = gpio_keys_count_attr_store_helper(ddata, buf, code);	\
+	if (rc)								\
+		return rc;						\
+									\
+	return count;							\
+}
+
+ATTR_STORE_FN_COUNT(KEY_VOLUMEDOWN);
+ATTR_STORE_FN_COUNT(KEY_VOICESEARCH);
+
+static DEVICE_ATTR(volumedown, S_IWUSR | S_IRUGO,
+		   gpio_keys_show_count_KEY_VOLUMEDOWN,
+		   gpio_keys_store_count_KEY_VOLUMEDOWN);
+
+static DEVICE_ATTR(assistant, S_IWUSR | S_IRUGO,
+		   gpio_keys_show_count_KEY_VOICESEARCH,
+		   gpio_keys_store_count_KEY_VOICESEARCH);
+
+#endif /* CONFIG_KEYBOARD_GPIO_CUST_SC */
+
 static struct attribute *gpio_keys_attrs[] = {
 	&dev_attr_keys.attr,
 	&dev_attr_switches.attr,
 	&dev_attr_disabled_keys.attr,
 	&dev_attr_disabled_switches.attr,
+#ifdef CONFIG_KEYBOARD_GPIO_CUST_SC
+	&dev_attr_volumedown.attr,
+	&dev_attr_assistant.attr,
+#endif /* CONFIG_KEYBOARD_GPIO_CUST_SC */
 	NULL,
 };
 ATTRIBUTE_GROUPS(gpio_keys);
@@ -373,6 +468,10 @@ static void gpio_keys_gpio_report_event(struct gpio_button_data *bdata)
 	} else {
 		input_event(input, type, *bdata->code, state);
 	}
+#ifdef CONFIG_KEYBOARD_GPIO_CUST_SC
+		if (type == EV_KEY && !!state)
+			bdata->count++;
+#endif /* CONFIG_KEYBOARD_GPIO_CUST_SC */
 	input_sync(input);
 }
 
@@ -825,6 +924,10 @@ static int gpio_keys_probe(struct platform_device *pdev)
 	for (i = 0; i < pdata->nbuttons; i++) {
 		const struct gpio_keys_button *button = &pdata->buttons[i];
 
+#ifdef CONFIG_KEYBOARD_GPIO_CUST_SC
+		struct gpio_button_data *bdata = &ddata->data[i];
+#endif /* CONFIG_KEYBOARD_GPIO_CUST_SC */
+
 		if (!dev_get_platdata(dev)) {
 			child = device_get_next_child_node(dev, child);
 			if (!child) {
@@ -844,6 +947,9 @@ static int gpio_keys_probe(struct platform_device *pdev)
 
 		if (button->wakeup)
 			wakeup = 1;
+#ifdef CONFIG_KEYBOARD_GPIO_CUST_SC
+		bdata->count = 0;
+#endif /* CONFIG_KEYBOARD_GPIO_CUST_SC */
 	}
 
 	fwnode_handle_put(child);
@@ -993,8 +1099,9 @@ static int __maybe_unused gpio_keys_resume(struct device *dev)
 
 	if (error)
 		return error;
-
+#ifndef CONFIG_KEYBOARD_GPIO_CUST_SC
 	gpio_keys_report_state(ddata);
+#endif /* CONFIG_KEYBOARD_GPIO_CUST_SC */
 	return 0;
 }
 

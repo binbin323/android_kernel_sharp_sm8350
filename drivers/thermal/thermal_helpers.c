@@ -23,6 +23,10 @@
 
 #include "thermal_core.h"
 
+#ifdef CONFIG_BATTERY_SHARP
+#include <linux/delay.h>
+#endif /* CONFIG_BATTERY_SHARP */
+
 int get_tz_trend(struct thermal_zone_device *tz, int trip)
 {
 	enum thermal_trend trend;
@@ -75,19 +79,48 @@ EXPORT_SYMBOL(get_thermal_instance);
  *
  * Return: On success returns 0, an error code otherwise
  */
+#ifdef CONFIG_BATTERY_SHARP
+#define GET_TEMP_RETRY_CONT_MAX	5
+#endif /* CONFIG_BATTERY_SHARP */
 int thermal_zone_get_temp(struct thermal_zone_device *tz, int *temp)
 {
 	int ret = -EINVAL;
 	int count;
 	int crit_temp = INT_MAX;
 	enum thermal_trip_type type;
+#ifdef CONFIG_BATTERY_SHARP
+	int retry_cnt = 0;
+#endif /* CONFIG_BATTERY_SHARP */
 
 	if (!tz || IS_ERR(tz) || !tz->ops->get_temp)
 		goto exit;
 
+#ifdef CONFIG_BATTERY_SHARP
+	/* debug_temp is enabled, when debug_temp is not zero. */
+	if (tz->debug_temperature != 0) {
+		*temp = tz->debug_temperature;
+		return 0;
+	}
+#endif /* CONFIG_BATTERY_SHARP */
+
 	mutex_lock(&tz->lock);
 
 	ret = tz->ops->get_temp(tz, temp);
+#ifdef CONFIG_BATTERY_SHARP
+	if(ret < 0){
+		dev_err(&tz->device,"ret = %d. Get temp retry process start.\n", ret);
+	}
+	while(ret < 0){
+		mdelay(1);
+		if( retry_cnt >= GET_TEMP_RETRY_CONT_MAX ){
+			dev_err(&tz->device,"ret = %d, retry count max.\n", ret);
+			break;
+		}
+		ret = tz->ops->get_temp(tz, temp);
+		dev_err(&tz->device,"ret = %d, retry count = %d\n", ret, retry_cnt);
+		retry_cnt++;
+	}
+#endif /* CONFIG_BATTERY_SHARP */
 
 	if (IS_ENABLED(CONFIG_THERMAL_EMULATION) && tz->emul_temperature) {
 		for (count = 0; count < tz->trips; count++) {

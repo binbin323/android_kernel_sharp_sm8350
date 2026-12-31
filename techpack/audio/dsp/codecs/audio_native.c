@@ -27,8 +27,12 @@ static int __init audio_native_init(void)
 	audio_mp3_init();
 	audio_multiaac_init();
 	audio_qcelp_init();
+/* SH_AUDIO_DRIVER -> */ /*C-007*/
+#if 0
 	audio_wma_init();
 	audio_wmapro_init();
+#endif
+/* SH_AUDIO_DRIVER <- */ /*C-007*/
 	evrc_in_init();
 	g711alaw_in_init();
 	g711mlaw_in_init();
@@ -55,8 +59,12 @@ static void __exit audio_native_exit(void)
 	audio_mp3_exit();
 	audio_multiaac_exit();
 	audio_qcelp_exit();
+/* SH_AUDIO_DRIVER -> */ /*C-007*/
+#if 0
 	audio_wma_exit();
 	audio_wmapro_exit();
+#endif
+/* SH_AUDIO_DRIVER <- */ /*C-007*/
 	evrc_in_exit();
 	g711alaw_in_exit();
 	g711mlaw_in_exit();

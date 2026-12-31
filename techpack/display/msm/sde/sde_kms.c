@@ -60,6 +60,15 @@
 
 #define CREATE_TRACE_POINTS
 #include "sde_trace.h"
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00042 */
+#include "../sharp/drm_voltage_control.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
+#include "../sharp/drm_bias.h"
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00049 */
+#include "../sharp/drm_peak_brightness_ctrl.h"
+#endif /* CONFIG_SHARP_DISPLAY */
 
 /* defines for secure channel call */
 #define MEM_PROTECT_SD_CTRL_SWITCH 0x18
@@ -1749,6 +1758,18 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 		.get_qsync_min_fps = dsi_display_get_qsync_min_fps,
 		.prepare_commit = dsi_conn_prepare_commit,
 		.get_num_lm_from_mode = dsi_conn_get_lm_from_mode,
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+		.set_drive_mode = dsi_display_set_drive_mode,
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00042 */
+		.voltage_control_enable = drm_voltage_control_enable,
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
+		.bias_enable = drm_bias_enable,
+#endif /* CONFIG_SHARP_DISPLAY */
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00049 */
+		.peak_brightness_ctrl_enable = drm_peak_brightness_ctrl_enable,
+#endif /* CONFIG_SHARP_DISPLAY */
 	};
 	static const struct sde_connector_ops wb_ops = {
 		.post_init =    sde_wb_connector_post_init,
@@ -3614,6 +3635,37 @@ static int sde_kms_get_dsc_count(const struct msm_kms *kms,
 	return 0;
 }
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+static int sde_kms_set_mfr(const struct msm_kms *kms,
+		int mfr)
+{
+	struct sde_kms *sde_kms = NULL;
+	void *display = NULL;
+	struct dsi_display *dsi_display = NULL;
+	int i = 0;
+	int rc = 0;
+
+	if (!kms) {
+		SDE_ERROR("invalid input args\n");
+		return -EINVAL;
+	}
+	sde_kms = to_sde_kms(kms);
+
+	for (i = 0; i < sde_kms->dsi_display_count; ++i) {
+		display = sde_kms->dsi_displays[i];
+		dsi_display = (struct dsi_display *)display;
+
+		rc = dsi_display_set_mfr(dsi_display, mfr);
+		if (rc) {
+			SDE_ERROR("Failed: set mfr rc=%d\n", rc);
+			break;
+		}
+	}
+
+	return rc;
+}
+#endif /* CONFIG_SHARP_DISPLAY */
+
 static void _sde_kms_null_commit(struct drm_device *dev,
 		struct drm_encoder *enc)
 {
@@ -3978,6 +4030,9 @@ static const struct msm_kms_funcs kms_funcs = {
 	.check_for_splash = sde_kms_check_for_splash,
 	.get_mixer_count = sde_kms_get_mixer_count,
 	.get_dsc_count = sde_kms_get_dsc_count,
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+	.set_mfr = sde_kms_set_mfr,
+#endif /* CONFIG_SHARP_DISPLAY */
 };
 
 static int _sde_kms_mmu_destroy(struct sde_kms *sde_kms)

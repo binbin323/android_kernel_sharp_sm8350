@@ -24,6 +24,28 @@
 #include <linux/btpower.h>
 #include <linux/of_device.h>
 #include <soc/qcom/cmd-db.h>
+#if defined(CONFIG_SHBT_POWER_CTRL)
+#include <linux/pinctrl/consumer.h>
+#endif
+
+#ifdef CONFIG_SHBT_XORST_CTRL
+#include <soc/qcom/sh_smem.h>
+
+#define REV_DVT 3
+#define REV_MP 7
+static unsigned int get_sh_hw_revision( void )
+{
+	sharp_smem_common_type *SMemCommAdrP;
+
+	SMemCommAdrP = sh_smem_get_common_address();
+	if(SMemCommAdrP == NULL) {
+		pr_err("Failed to read sh_smem\n");
+		return REV_MP;
+	}
+
+	return SMemCommAdrP->sh_hw_revision;
+}
+#endif
 
 #if defined CONFIG_BT_SLIM_QCA6390 || \
 	defined CONFIG_BT_SLIM_QCA6490 || \
@@ -413,8 +435,14 @@ static int bt_configure_gpios(int on)
 	int bt_sw_ctrl_gpio  =  bt_power_pdata->bt_gpio_sw_ctrl;
 	int bt_debug_gpio  =  bt_power_pdata->bt_gpio_debug;
 	int assert_dbg_gpio = 0;
+	//int retry = 0;
 
 	if (on) {
+#if defined(CONFIG_SHBT_POWER_CTRL)
+		if (bt_power_pdata->pins_active != NULL) {
+			pinctrl_select_state(bt_power_pdata->pinctrl, bt_power_pdata->pins_active);
+		}
+#endif
 		rc = gpio_request(bt_reset_gpio, "bt_sys_rst_n");
 		if (rc) {
 			pr_err("%s: unable to request gpio %d (%d)\n",
@@ -548,6 +576,11 @@ static int bt_configure_gpios(int on)
 				bt_power_src_status[BT_SW_CTRL_GPIO]);
 		}
 	} else {
+#if defined(CONFIG_SHBT_POWER_CTRL)
+		if (bt_power_pdata->pins_sleep != NULL) {
+			pinctrl_select_state(bt_power_pdata->pinctrl, bt_power_pdata->pins_sleep);
+		}
+#endif
 		gpio_set_value(bt_reset_gpio, 0);
 		msleep(100);
 		pr_info("BT-OFF:bt-reset-gpio(%d) value(%d)\n",
@@ -937,17 +970,48 @@ static int bt_power_populate_dt_pinfo(struct platform_device *pdev)
 		if (bt_power_pdata->bt_gpio_debug < 0)
 			pr_warn("bt-debug-gpio not provided in devicetree\n");
 
-		bt_power_pdata->xo_gpio_sys_rst =
-			of_get_named_gpio(pdev->dev.of_node,
-						"qcom,xo-reset-gpio", 0);
-		if (bt_power_pdata->xo_gpio_sys_rst < 0)
-			pr_warn("xo-reset-gpio not provided in devicetree\n");
+#ifdef CONFIG_SHBT_XORST_CTRL
+		if (get_sh_hw_revision() > REV_DVT) {
+#endif
+			bt_power_pdata->xo_gpio_sys_rst =
+				of_get_named_gpio(pdev->dev.of_node,
+							"qcom,xo-reset-gpio", 0);
+			if (bt_power_pdata->xo_gpio_sys_rst < 0)
+				pr_warn("xo-reset-gpio not provided in devicetree\n");
+#ifdef CONFIG_SHBT_XORST_CTRL
+		}
+#endif
 
 		rc = bt_dt_parse_clk_info(&pdev->dev,
 					&bt_power_pdata->bt_chip_clk);
 		if (rc < 0)
 			pr_warn("%s: clock not provided in device tree\n",
 				__func__);
+
+#if defined(CONFIG_SHBT_POWER_CTRL)
+		bt_power_pdata->pinctrl = devm_pinctrl_get(&pdev->dev);
+		if (IS_ERR(bt_power_pdata->pinctrl)) {
+			pr_err("%s: get pinctrl failed\n", __func__);
+			bt_power_pdata->pins_sleep  = NULL;
+			bt_power_pdata->pins_active = NULL;
+		} else {
+			bt_power_pdata->pins_sleep = pinctrl_lookup_state(
+									bt_power_pdata->pinctrl, "default");
+			if (IS_ERR(bt_power_pdata->pins_sleep)) {
+				pr_err("%s: get default pinctrl failed\n",
+					__func__);
+				bt_power_pdata->pins_sleep = NULL;
+			} else {
+				bt_power_pdata->pins_active = pinctrl_lookup_state(
+										bt_power_pdata->pinctrl, "active");
+				if (IS_ERR(bt_power_pdata->pins_active)) {
+					pr_err("%s: get default pinctrl failed\n",
+						__func__);
+					bt_power_pdata->pins_active = NULL;
+				}
+			}
+		}
+#endif
 	}
 
 	bt_power_pdata->bt_power_setup = bluetooth_power;

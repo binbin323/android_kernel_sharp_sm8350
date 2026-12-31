@@ -2263,6 +2263,9 @@ ufs_qcom_query_ioctl(struct ufs_hba *hba, u8 lun, void __user *buffer)
 		case QUERY_DESC_IDN_INTERCONNECT:
 		case QUERY_DESC_IDN_GEOMETRY:
 		case QUERY_DESC_IDN_POWER:
+#if defined(CONFIG_SHARP_SCSI_UFS) && defined(CONFIG_ANDROID_ENGINEERING)
+		case QUERY_DESC_IDN_HEALTH:
+#endif /* CONFIG_SHARP_SCSI_UFS && CONFIG_ANDROID_ENGINEERING */
 			index = 0;
 			break;
 		case QUERY_DESC_IDN_UNIT:

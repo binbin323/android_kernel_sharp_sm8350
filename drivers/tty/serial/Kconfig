@@ -1594,6 +1594,10 @@ config SERIAL_MILBEAUT_USIO_CONSOLE
 	  receives all kernel messages and warnings and which allows logins in
 	  single user mode).
 
+config SHARP_SERIAL_EXPAND_DEBUG_FUNCTION
+	bool "SERIAL customize expand debug function"
+	default n
+
 endmenu
 
 config SERIAL_MCTRL_GPIO

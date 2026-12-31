@@ -562,8 +562,9 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 {
 	struct snd_soc_component *component = mbhc->component;
 	bool is_pa_on = false;
+#if 0 /* For detection of high imp headset */
 	u8 fsm_en = 0;
-
+#endif /* For detection of high imp headset */
 	WCD_MBHC_RSC_ASSERT_LOCKED(mbhc);
 
 	pr_debug("%s: enter insertion %d hph_status %x\n",
@@ -697,6 +698,7 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 		if (mbhc->mbhc_cb->hph_pa_on_status)
 			is_pa_on = mbhc->mbhc_cb->hph_pa_on_status(component);
 
+#if 0 /* For detection of high imp headset */
 		if (mbhc->impedance_detect &&
 			mbhc->mbhc_cb->compute_impedance &&
 			(mbhc->mbhc_cfg->linein_th != 0) &&
@@ -735,6 +737,7 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 				__func__);
 			}
 		}
+#endif /* For detection of high imp headset */
 
 		/* Do not calculate impedance again for lineout
 		 * as during playback pa is on and impedance values
@@ -768,9 +771,24 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 
 		pr_debug("%s: Reporting insertion %d(%x)\n", __func__,
 			 jack_type, mbhc->hph_status);
+
+#if 0 /* For detection of high imp headset */
 		wcd_mbhc_jack_report(mbhc, &mbhc->headset_jack,
 				    (mbhc->hph_status | SND_JACK_MECHANICAL),
 				    WCD_MBHC_JACK_MASK);
+#else
+		if(mbhc->hph_status == SND_JACK_LINEOUT){
+			wcd_mbhc_jack_report(mbhc, &mbhc->headset_jack,
+					    (SND_JACK_HEADSET | SND_JACK_MECHANICAL),
+					    WCD_MBHC_JACK_MASK);
+			pr_debug("%s: force-change Reporting insertion -> HEADSET\n", __func__);
+		}else{
+			wcd_mbhc_jack_report(mbhc, &mbhc->headset_jack,
+					    (mbhc->hph_status | SND_JACK_MECHANICAL),
+					    WCD_MBHC_JACK_MASK);
+		}
+#endif /* For detection of high imp headset */
+
 		wcd_mbhc_clr_and_turnon_hph_padac(mbhc);
 	}
 	pr_debug("%s: leave hph_status %x\n", __func__, mbhc->hph_status);
@@ -1454,8 +1472,8 @@ static int wcd_mbhc_initialise(struct wcd_mbhc *mbhc)
 		/* Insertion debounce set to 48ms */
 		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_INSREM_DBNC, 4);
 	} else {
-		/* Insertion debounce set to 96ms */
-		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_INSREM_DBNC, 6);
+		/* Insertion debounce set to 512ms */
+		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_INSREM_DBNC, 11);
 	}
 
 	/* Button Debounce set to 16ms */

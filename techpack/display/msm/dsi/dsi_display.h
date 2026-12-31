@@ -799,4 +799,16 @@ int dsi_display_dump_clks_state(struct dsi_display *display);
  */
 void dsi_display_dfps_update_parent(struct dsi_display *display);
 
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00004 */
+int dsi_display_cmd_engine_ctrl(struct dsi_display *display, u8 onoff);
+#endif /* CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
+int dsi_display_set_mfr(struct dsi_display *display, int mfr);
+#endif /* CONFIG_SHARP_DISPLAY */
+
+#ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
+int dsi_display_set_drive_mode(void *display, enum msm_drive_mode mode);
+#endif /* CONFIG_SHARP_DISPLAY */
+
 #endif /* _DSI_DISPLAY_H_ */
