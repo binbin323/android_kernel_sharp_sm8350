@@ -116,7 +116,7 @@ EXPORT_SYMBOL(shpwr_log_current_level);
 bool shpwr_is_initialized(void)
 {
     int ret;
-    static offchg_mode = 0;
+    static int offchg_mode = 0;
     struct power_supply*    batt_psy = NULL;
     union power_supply_propval  val = {0,};
 
