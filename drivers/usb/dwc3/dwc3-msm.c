@@ -4241,7 +4241,7 @@ void dwc3_otg_limitunlock(void)
 		}
 }
 
-static void dwc3_otg_limitlock_init()
+static void dwc3_otg_limitlock_init(void)
 {
 	int cpu_id;
 	struct cpufreq_policy *policy;
@@ -4255,7 +4255,7 @@ static void dwc3_otg_limitlock_init()
 	}
 }
 
-static void dwc3_otg_limitlock_exit()
+static void dwc3_otg_limitlock_exit(void)
 {
 	int cpu_id;
 	struct freq_qos_request *req;
