@@ -1,4 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
-# ignore all subdirs except stub
+# ignore immediate subdirs except tracked vendor techpack modules
+/*/
 !/stub/
-*/
+!/audio/
+!/camera/
+!/dataipa/
+!/display/
+!/video/
