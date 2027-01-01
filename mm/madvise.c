@@ -1244,9 +1244,9 @@ static int do_process_madvise(struct task_struct *target_task,
 	return ret;
 }
 
-SYSCALL_DEFINE6(process_madvise, int, which, pid_t, upid,
+SYSCALL_DEFINE5(process_madvise, int, pidfd,
 		const struct iovec __user *, vec, unsigned long, vlen,
-		int, behavior, unsigned long, flags)
+		int, behavior, unsigned int, flags)
 {
 	ssize_t ret;
 	struct pid *pid;
@@ -1256,29 +1256,12 @@ SYSCALL_DEFINE6(process_madvise, int, which, pid_t, upid,
 	struct iovec *iov = iovstack;
 	struct iov_iter iter;
 
-	if (flags != 0)
+	if (flags || vlen > UIO_MAXIOV)
 		return -EINVAL;
 
-	switch (which) {
-	case P_PID:
-		if (upid <= 0)
-			return -EINVAL;
-
-		pid = find_get_pid(upid);
-		if (!pid)
-			return -ESRCH;
-		break;
-	case P_PIDFD:
-		if (upid < 0)
-			return -EINVAL;
-
-		pid = pidfd_get_pid(upid);
-		if (IS_ERR(pid))
-			return PTR_ERR(pid);
-		break;
-	default:
-		return -EINVAL;
-	}
+	pid = pidfd_get_pid(pidfd);
+	if (IS_ERR(pid))
+		return PTR_ERR(pid);
 
 	task = get_pid_task(pid, PIDTYPE_PID);
 	if (!task) {
@@ -1297,7 +1280,13 @@ SYSCALL_DEFINE6(process_madvise, int, which, pid_t, upid,
 		goto release_task;
 	}
 
-	ret = import_iovec(READ, vec, vlen, ARRAY_SIZE(iovstack), &iov, &iter);
+#ifdef CONFIG_COMPAT
+	if (in_compat_syscall())
+		ret = compat_import_iovec(READ, (const struct compat_iovec __user *)vec,
+					  vlen, ARRAY_SIZE(iovstack), &iov, &iter);
+	else
+#endif
+		ret = import_iovec(READ, vec, vlen, ARRAY_SIZE(iovstack), &iov, &iter);
 	if (ret >= 0) {
 		size_t total_len = iov_iter_count(&iter);
 

@@ -15,6 +15,7 @@
 #include <linux/slab.h>
 #include <linux/file.h>
 #include <linux/fdtable.h>
+#include <linux/close_range.h>
 #include <linux/bitops.h>
 #include <linux/spinlock.h>
 #include <linux/rcupdate.h>
@@ -630,31 +631,85 @@ void fd_install(unsigned int fd, struct file *file)
 
 EXPORT_SYMBOL(fd_install);
 
+static struct file *pick_file(struct files_struct *files, unsigned int fd)
+{
+	struct fdtable *fdt = files_fdtable(files);
+	struct file *file;
+
+	lockdep_assert_held(&files->file_lock);
+	if (fd >= fdt->max_fds)
+		return NULL;
+	file = fdt->fd[fd];
+	if (!file)
+		return NULL;
+	rcu_assign_pointer(fdt->fd[fd], NULL);
+	__put_unused_fd(files, fd);
+	return file;
+}
+
 /*
  * The same warnings as for __alloc_fd()/__fd_install() apply here...
  */
 int __close_fd(struct files_struct *files, unsigned fd)
 {
 	struct file *file;
+
+	spin_lock(&files->file_lock);
+	file = pick_file(files, fd);
+	spin_unlock(&files->file_lock);
+	return file ? filp_close(file, files) : -EBADF;
+}
+EXPORT_SYMBOL(__close_fd); /* for ksys_close() */
+
+SYSCALL_DEFINE3(close_range, unsigned int, first, unsigned int, last,
+		unsigned int, flags)
+{
+	struct files_struct *files = current->files;
 	struct fdtable *fdt;
+	unsigned int end;
+
+	if (first > last || flags & ~(CLOSE_RANGE_UNSHARE | CLOSE_RANGE_CLOEXEC))
+		return -EINVAL;
+
+	/* Finish the operation on a private copy before publishing it. */
+	if ((flags & CLOSE_RANGE_UNSHARE) && atomic_read(&files->count) > 1) {
+		int error;
+
+		files = dup_fd(files, &error);
+		if (!files)
+			return error;
+	}
 
 	spin_lock(&files->file_lock);
 	fdt = files_fdtable(files);
-	if (fd >= fdt->max_fds)
-		goto out_unlock;
-	file = fdt->fd[fd];
-	if (!file)
-		goto out_unlock;
-	rcu_assign_pointer(fdt->fd[fd], NULL);
-	__put_unused_fd(files, fd);
-	spin_unlock(&files->file_lock);
-	return filp_close(file, files);
+	/* Clamp the inclusive upper bound before adding one for UINT_MAX. */
+	end = min(last, fdt->max_fds - 1) + 1;
+	if (flags & CLOSE_RANGE_CLOEXEC) {
+		if (first < end)
+			bitmap_set(fdt->close_on_exec, first, end - first);
+	} else {
+		while (first < end) {
+			struct file *file;
 
-out_unlock:
+			first = find_next_bit(fdt->open_fds, end, first);
+			if (first == end)
+				break;
+			file = pick_file(files, first++);
+			if (!file)
+				continue;
+			spin_unlock(&files->file_lock);
+			filp_close(file, files);
+			cond_resched();
+			spin_lock(&files->file_lock);
+			fdt = files_fdtable(files);
+		}
+	}
 	spin_unlock(&files->file_lock);
-	return -EBADF;
+
+	if (files != current->files)
+		reset_files_struct(files);
+	return 0;
 }
-EXPORT_SYMBOL(__close_fd); /* for ksys_close() */
 
 /*
  * variant of __close_fd that gets a ref on the file for later fput
