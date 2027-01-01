@@ -44,6 +44,10 @@ config CLANG_VERSION
 	int
 	default $(shell,$(srctree)/scripts/clang-version.sh $(CC))
 
+config AS_IS_LLVM
+	depends on CC_IS_CLANG
+	def_bool $(success,echo "$(CLANG_FLAGS)" | grep -q -- -fintegrated-as)
+
 config CC_CAN_LINK
 	bool
 	default $(success,$(srctree)/scripts/cc-can-link.sh $(CC) $(m64-flag)) if 64BIT
