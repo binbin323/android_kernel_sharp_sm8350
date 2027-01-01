@@ -59,6 +59,8 @@ int cnss_wlfw_antenna_grant_send_sync(struct cnss_plat_data *plat_priv);
 int cnss_wlfw_dynamic_feature_mask_send_sync(struct cnss_plat_data *plat_priv);
 int cnss_wlfw_get_info_send_sync(struct cnss_plat_data *plat_priv, int type,
 				 void *cmd, int cmd_len);
+int cnss_wlfw_send_host_wfc_call_status(struct cnss_plat_data *plat_priv,
+					bool active);
 int cnss_process_wfc_call_ind_event(struct cnss_plat_data *plat_priv,
 				    void *data);
 int cnss_process_twt_cfg_ind_event(struct cnss_plat_data *plat_priv,
@@ -194,6 +196,13 @@ int cnss_wlfw_get_info_send_sync(struct cnss_plat_data *plat_priv, int type,
 				 void *cmd, int cmd_len)
 {
 	return 0;
+}
+
+static inline
+int cnss_wlfw_send_host_wfc_call_status(struct cnss_plat_data *plat_priv,
+					bool active)
+{
+	return -EOPNOTSUPP;
 }
 
 static inline

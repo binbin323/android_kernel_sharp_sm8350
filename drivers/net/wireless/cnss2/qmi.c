@@ -1954,8 +1954,28 @@ out:
 	return ret;
 }
 
+static void cnss_fill_ims_wfc_status
+	(struct wlfw_wfc_call_status_req_msg_v01 *req,
+	 const struct ims_private_service_wfc_call_status_ind_msg_v01 *ind_msg)
+{
+	/* Legacy firmware reads the IMS status from the opaque buffer. */
+	req->wfc_call_status_len = sizeof(ind_msg->wfc_call_active);
+	req->wfc_call_status[0] = ind_msg->wfc_call_active;
+	req->all_wfc_calls_held_valid = ind_msg->all_wfc_calls_held_valid;
+	req->all_wfc_calls_held = ind_msg->all_wfc_calls_held;
+	req->is_wfc_emergency_valid = ind_msg->is_wfc_emergency_valid;
+	req->is_wfc_emergency = ind_msg->is_wfc_emergency;
+	req->twt_ims_start_valid = ind_msg->twt_ims_start_valid;
+	req->twt_ims_start = ind_msg->twt_ims_start;
+	req->twt_ims_int_valid = ind_msg->twt_ims_int_valid;
+	req->twt_ims_int = ind_msg->twt_ims_int;
+	req->media_quality_valid = ind_msg->media_quality_valid;
+	req->media_quality =
+		(enum wlfw_wfc_media_quality_v01)ind_msg->media_quality;
+}
+
 static int cnss_wlfw_wfc_call_status_send_sync
-	(struct cnss_plat_data *plat_priv,
+	(struct cnss_plat_data *plat_priv, u8 active,
 	 const struct ims_private_service_wfc_call_status_ind_msg_v01 *ind_msg)
 {
 	struct wlfw_wfc_call_status_req_msg_v01 *req;
@@ -1964,7 +1984,7 @@ static int cnss_wlfw_wfc_call_status_send_sync
 	int ret = 0;
 
 	if (!test_bit(CNSS_FW_READY, &plat_priv->driver_state)) {
-		cnss_pr_err("Drop IMS WFC indication as FW not initialized\n");
+		cnss_pr_err("Drop WFC indication as FW not initialized\n");
 		return -EINVAL;
 	}
 	req = kzalloc(sizeof(*req), GFP_KERNEL);
@@ -1977,30 +1997,10 @@ static int cnss_wlfw_wfc_call_status_send_sync
 		return -ENOMEM;
 	}
 
-	/**
-	 * WFC Call r1 design has CNSS as pass thru using opaque hex buffer.
-	 * But in r2 update QMI structure is expanded and as an effect qmi
-	 * decoded structures have padding. Thus we cannot use buffer design.
-	 * For backward compatibility for r1 design copy only wfc_call_active
-	 * value in hex buffer.
-	 */
-	req->wfc_call_status_len = sizeof(ind_msg->wfc_call_active);
-	req->wfc_call_status[0] = ind_msg->wfc_call_active;
-
-	/* wfc_call_active is mandatory in IMS indication */
 	req->wfc_call_active_valid = 1;
-	req->wfc_call_active = ind_msg->wfc_call_active;
-	req->all_wfc_calls_held_valid = ind_msg->all_wfc_calls_held_valid;
-	req->all_wfc_calls_held = ind_msg->all_wfc_calls_held;
-	req->is_wfc_emergency_valid = ind_msg->is_wfc_emergency_valid;
-	req->is_wfc_emergency = ind_msg->is_wfc_emergency;
-	req->twt_ims_start_valid = ind_msg->twt_ims_start_valid;
-	req->twt_ims_start = ind_msg->twt_ims_start;
-	req->twt_ims_int_valid = ind_msg->twt_ims_int_valid;
-	req->twt_ims_int = ind_msg->twt_ims_int;
-	req->media_quality_valid = ind_msg->media_quality_valid;
-	req->media_quality =
-		(enum wlfw_wfc_media_quality_v01)ind_msg->media_quality;
+	req->wfc_call_active = active;
+	if (ind_msg)
+		cnss_fill_ims_wfc_status(req, ind_msg);
 
 	cnss_pr_dbg("CNSS->FW: WFC_CALL_REQ: state: 0x%lx\n",
 		    plat_priv->driver_state);
@@ -3299,13 +3299,21 @@ static void ims_subscribe_for_indication_resp_cb(struct qmi_handle *qmi,
 	}
 }
 
+int cnss_wlfw_send_host_wfc_call_status(struct cnss_plat_data *plat_priv,
+					bool active)
+{
+	return cnss_wlfw_wfc_call_status_send_sync(plat_priv, active, NULL);
+}
+
 int cnss_process_wfc_call_ind_event(struct cnss_plat_data *plat_priv,
 				    void *data)
 {
 	int ret;
 	struct ims_private_service_wfc_call_status_ind_msg_v01 *ind_msg = data;
 
-	ret = cnss_wlfw_wfc_call_status_send_sync(plat_priv, ind_msg);
+	ret = cnss_wlfw_wfc_call_status_send_sync(plat_priv,
+						  ind_msg->wfc_call_active,
+						  ind_msg);
 	kfree(data);
 	return ret;
 }

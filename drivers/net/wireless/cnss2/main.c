@@ -432,6 +432,24 @@ int cnss_set_fw_log_mode(struct device *dev, u8 fw_log_mode)
 }
 EXPORT_SYMBOL(cnss_set_fw_log_mode);
 
+int cnss_set_wfc_mode(struct device *dev, struct cnss_wfc_cfg cfg)
+{
+	struct cnss_plat_data *plat_priv = cnss_bus_dev_to_plat_priv(dev);
+
+	if (!plat_priv)
+		return -ENODEV;
+
+	if (cfg.mode != CNSS_WFC_MODE_OFF && cfg.mode != CNSS_WFC_MODE_ON)
+		return -EINVAL;
+
+	/* IMS supplies the call status directly when connected. */
+	if (test_bit(CNSS_IMS_CONNECTED, &plat_priv->driver_state))
+		return 0;
+
+	return cnss_wlfw_send_host_wfc_call_status(plat_priv, cfg.mode);
+}
+EXPORT_SYMBOL(cnss_set_wfc_mode);
+
 int cnss_set_pcie_gen_speed(struct device *dev, u8 pcie_gen_speed)
 {
 	struct cnss_plat_data *plat_priv = cnss_bus_dev_to_plat_priv(dev);
