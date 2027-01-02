@@ -529,7 +529,11 @@ static void qbt_touch_work_func(struct work_struct *work)
 					current_event.id >= 0)
 			finger_event.state = QBT_EVENT_FINGER_DOWN;
 
-		if (finger_event.state == QBT_EVENT_FINGER_MOVE &&
+		if (finger_event.state == QBT_EVENT_FINGER_DOWN ||
+				finger_event.state == QBT_EVENT_FINGER_UP) {
+			drvdata->fd_touch.delta_X[slot] = 0;
+			drvdata->fd_touch.delta_Y[slot] = 0;
+		} else if (finger_event.state == QBT_EVENT_FINGER_MOVE &&
 				!qbt_touch_filter_by_radius(drvdata,
 				&current_event,	&last_event, slot))
 			continue;
@@ -946,6 +950,22 @@ static ssize_t qbt_read(struct file *filp, char __user *ubuf,
 		scratch_buf->num_events = kfifo_len(&drvdata->fd_events);
 
 		for (i = 0; i < scratch_buf->num_events; i++) {
+			if (i > 0) {
+				struct fd_event next_evt;
+				int prev_state =
+					scratch_buf->fd_events[i - 1].state;
+
+				if (kfifo_out_peek(&drvdata->fd_events,
+						&next_evt, 1) == 1 &&
+						prev_state != next_evt.state &&
+						(prev_state == QBT_EVENT_FINGER_UP ||
+						 prev_state == QBT_EVENT_FINGER_DOWN ||
+						 next_evt.state == QBT_EVENT_FINGER_DOWN)) {
+					scratch_buf->num_events = i;
+					break;
+				}
+			}
+
 			fd_evt = &scratch_buf->fd_events[i];
 			if (!kfifo_get(&drvdata->fd_events, fd_evt)) {
 				pr_err("FD event fifo: err popping item\n");
