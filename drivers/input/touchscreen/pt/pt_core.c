@@ -17715,7 +17715,8 @@ int pt_drm_notifier_cb(struct notifier_block *self, unsigned long event, void *d
 			pt_debug(cd->dev, DL_WARN, "%s: start. event=%d blank=%d\n",
 				__func__, event, *(int *)evdata->data);
 
-			if((event == DRM_PANEL_EARLY_EVENT_BLANK) && (blank == DRM_PANEL_BLANK_POWERDOWN)){
+			if ((event == DRM_PANEL_EARLY_EVENT_BLANK) &&
+				((blank == DRM_PANEL_BLANK_POWERDOWN) || (blank == DRM_PANEL_BLANK_LP))) {
 #if defined(PARADE_ASYNC_WAKE_ENABLE)
 				t = wait_event_timeout(cd->async_wake_wait_q,
 						(cd->async_wake_flg == false),
