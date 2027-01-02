@@ -661,6 +661,12 @@ int __close_fd(struct files_struct *files, unsigned fd)
 }
 EXPORT_SYMBOL(__close_fd); /* for ksys_close() */
 
+int close_fd(unsigned int fd)
+{
+	return __close_fd(current->files, fd);
+}
+EXPORT_SYMBOL(close_fd); /* for ksys_close() */
+
 SYSCALL_DEFINE3(close_range, unsigned int, first, unsigned int, last,
 		unsigned int, flags)
 {
@@ -850,6 +856,27 @@ struct file *fget_many(unsigned int fd, unsigned int refs)
 	return __fget(fd, FMODE_PATH, refs);
 }
 
+struct file *task_lookup_next_fd_rcu(struct task_struct *task, unsigned int *ret_fd)
+{
+	/* Must be called with rcu_read_lock held */
+	struct files_struct *files;
+	unsigned int fd = *ret_fd;
+	struct file *file = NULL;
+
+	task_lock(task);
+	files = task->files;
+	if (files) {
+		for (; fd < files_fdtable(files)->max_fds; fd++) {
+			file = fcheck_files(files, fd);
+			if (file)
+				break;
+		}
+	}
+	task_unlock(task);
+	*ret_fd = fd;
+	return file;
+}
+
 struct file *fget(unsigned int fd)
 {
 	return __fget(fd, FMODE_PATH, 1);
@@ -1007,7 +1034,7 @@ int replace_fd(unsigned fd, struct file *file, unsigned flags)
 	struct files_struct *files = current->files;
 
 	if (!file)
-		return __close_fd(files, fd);
+		return close_fd(fd);
 
 	if (fd >= rlimit(RLIMIT_NOFILE))
 		return -EBADF;

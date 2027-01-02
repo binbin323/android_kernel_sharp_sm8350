@@ -60,6 +60,8 @@ extern void jump_label_update_timeout(struct work_struct *work);
 						   0),			\
 	}
 
+#define static_branch_deferred_inc(x)	static_branch_inc(&(x)->key)
+
 #else	/* !CONFIG_JUMP_LABEL */
 struct static_key_deferred {
 	struct static_key  key;

@@ -105,6 +105,8 @@ static inline struct file *fcheck_files(struct files_struct *files, unsigned int
 
 struct task_struct;
 
+struct file *task_lookup_next_fd_rcu(struct task_struct *task, unsigned int *fd);
+
 struct files_struct *get_files_struct(struct task_struct *);
 void put_files_struct(struct files_struct *fs);
 void reset_files_struct(struct files_struct *);
@@ -122,6 +124,7 @@ extern void __fd_install(struct files_struct *files,
 extern int __close_fd(struct files_struct *files,
 		      unsigned int fd);
 extern int __close_fd_get_file(unsigned int fd, struct file **res);
+extern int close_fd(unsigned int fd);
 
 extern struct kmem_cache *files_cachep;
 
