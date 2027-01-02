@@ -431,4 +431,5 @@ int __inet_hash_connect(struct inet_timewait_death_row *death_row,
 
 int inet_hash_connect(struct inet_timewait_death_row *death_row,
 		      struct sock *sk);
+
 #endif /* _INET_HASHTABLES_H */
