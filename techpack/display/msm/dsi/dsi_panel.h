@@ -323,6 +323,14 @@ struct dsi_panel {
 	bool aod_idle_1hz;
 	bool aod_active;
 	u8 pre_aod_mfr;
+	bool aod_suspended;
+	/* AOD MFR command history, protected by panel_lock. */
+	ktime_t aod_1hz_start;
+	ktime_t aod_1hz_total;
+	u32 aod_1hz_entries;
+	u32 aod_lp2_1hz;
+	u32 aod_mfr_errors;
+	int aod_last_error;
 #endif /*  CONFIG_SHARP_DISPLAY */
 #ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
 	unsigned char bias_register;

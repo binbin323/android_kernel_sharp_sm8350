@@ -513,6 +513,13 @@ static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 	SDE_EVT32(type, state, count);
 
 	if (count == 0) {
+#ifdef CONFIG_SHARP_DISPLAY
+		/* Never report an AOD rate change for a missing MFR table. */
+		if (panel->aod_active &&
+		    (type == DSI_CMD_SET_MFR_1HZ || type == DSI_CMD_SET_MFR_30HZ ||
+		     type == DSI_CMD_SET_MFR_60HZ))
+			return -EOPNOTSUPP;
+#endif
 		DSI_DEBUG("[%s] No commands to be sent for state(%d)\n",
 			 panel->name, type);
 		goto error;
@@ -4714,13 +4721,40 @@ error:
 #ifdef CONFIG_SHARP_DISPLAY
 static int dsi_panel_set_mfr_locked(struct dsi_panel *panel, int mfr);
 
+static void dsi_panel_stop_aod_1hz_locked(struct dsi_panel *panel)
+{
+	if (!panel->aod_1hz_start)
+		return;
+
+	panel->aod_1hz_total += ktime_get_boottime() - panel->aod_1hz_start;
+	panel->aod_1hz_start = 0;
+}
+
+static int dsi_panel_set_aod_mfr_locked(struct dsi_panel *panel, int mfr)
+{
+	int rc = dsi_panel_set_mfr_locked(panel, mfr);
+
+	if (rc) {
+		panel->aod_mfr_errors++;
+		panel->aod_last_error = rc;
+	} else if (mfr != 1) {
+		dsi_panel_stop_aod_1hz_locked(panel);
+	} else if (!panel->aod_1hz_start) {
+		panel->aod_1hz_start = ktime_get_boottime();
+		panel->aod_1hz_entries++;
+	}
+
+	return rc;
+}
+
 /* Serialize delayed idle entry with frame updates and power transitions. */
 static int dsi_panel_aod_idle_locked(struct dsi_panel *panel, bool idle)
 {
-	if (!panel->aod_active)
+	/* The LP2 commit itself also runs the pre-kickoff recovery hook. */
+	if (!panel->aod_active || panel->aod_suspended)
 		return 0;
 
-	return dsi_panel_set_mfr_locked(panel, idle ? 1 : MFR_INIT_VALUE_AOD);
+	return dsi_panel_set_aod_mfr_locked(panel, idle ? 1 : MFR_INIT_VALUE_AOD);
 }
 
 static int dsi_panel_exit_aod_locked(struct dsi_panel *panel)
@@ -4730,9 +4764,11 @@ static int dsi_panel_exit_aod_locked(struct dsi_panel *panel)
 	if (!panel->aod_active)
 		return 0;
 
-	rc = dsi_panel_set_mfr_locked(panel, panel->pre_aod_mfr);
-	if (!rc)
+	rc = dsi_panel_set_aod_mfr_locked(panel, panel->pre_aod_mfr);
+	if (!rc) {
+		panel->aod_suspended = false;
 		WRITE_ONCE(panel->aod_active, false);
+	}
 
 	return rc;
 }
@@ -4783,6 +4819,8 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 		if (panel->aod_idle_1hz && !panel->aod_active)
 			panel->pre_aod_mfr = panel->mfr == 30 ? 30 :
 				MFR_INIT_VALUE_PANEL_ON;
+		dsi_panel_stop_aod_1hz_locked(panel);
+		panel->aod_suspended = false;
 		panel->mfr = MFR_INIT_VALUE_AOD;
 		WRITE_ONCE(panel->aod_active, panel->aod_idle_1hz);
 	}
@@ -4805,15 +4843,22 @@ int dsi_panel_set_lp2(struct dsi_panel *panel)
 	if (!panel->panel_initialized)
 		goto exit;
 
-#ifdef CONFIG_SHARP_DISPLAY
-	rc = dsi_panel_exit_aod_locked(panel);
-	if (rc)
-		goto exit;
-#endif
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP2);
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP2 cmd, rc=%d\n",
 		       panel->name, rc);
+#ifdef CONFIG_SHARP_DISPLAY
+	/*
+	 * SDE moves LP1 to LP2 on system suspend, possibly before the idle
+	 * worker runs. Keep AOD active and lower the floor synchronously.
+	 * A failed rate change must not prevent the LP2 power transition.
+	 */
+	if (!rc && panel->aod_active) {
+		panel->aod_suspended = true;
+		if (!dsi_panel_set_aod_mfr_locked(panel, 1))
+			panel->aod_lp2_1hz++;
+	}
+#endif
 exit:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
@@ -5322,6 +5367,8 @@ int dsi_panel_disable(struct dsi_panel *panel)
 	}
 	panel->panel_initialized = false;
 #ifdef CONFIG_SHARP_DISPLAY
+	dsi_panel_stop_aod_1hz_locked(panel);
+	panel->aod_suspended = false;
 	WRITE_ONCE(panel->aod_active, false);
 #endif
 	panel->power_mode = SDE_MODE_DPMS_OFF;

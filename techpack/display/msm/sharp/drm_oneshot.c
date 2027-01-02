@@ -81,7 +81,37 @@ struct drm_oneshot_ctx {
 	struct mutex drm_oneshot_lock;
 };
 static struct drm_oneshot_ctx oneshot_ctx = {0};
+
+/* Cached command state only. Reading this must not wake the panel. */
+static ssize_t aod_mfr_show(struct device *dev, struct device_attribute *attr,
+			    char *buf)
+{
+	struct dsi_display *display = oneshot_ctx.display;
+	struct dsi_panel *panel;
+	ktime_t total;
+	ssize_t len;
+
+	if (!display || !display->panel)
+		return -ENODEV;
+
+	panel = display->panel;
+	mutex_lock(&panel->panel_lock);
+	total = panel->aod_1hz_total;
+	if (panel->aod_1hz_start)
+		total += ktime_get_boottime() - panel->aod_1hz_start;
+	len = sysfs_emit(buf,
+		"enabled=%u active=%u lp2=%u mfr=%d entries_1hz=%u lp2_1hz=%u ms_1hz=%lld errors=%u last_error=%d\n",
+		panel->aod_idle_1hz, panel->aod_active, panel->aod_suspended,
+		panel->panel_initialized ? panel->mfr : 0, panel->aod_1hz_entries,
+		panel->aod_lp2_1hz, ktime_to_ms(total), panel->aod_mfr_errors,
+		panel->aod_last_error);
+	mutex_unlock(&panel->panel_lock);
+	return len;
+}
+static DEVICE_ATTR_RO(aod_mfr);
+
 static struct attribute *drm_oneshot_attrs[] = {
+	&dev_attr_aod_mfr.attr,
 	&dev_attr_outdoor.attr,
 	&dev_attr_hist1hz.attr,
 	NULL
