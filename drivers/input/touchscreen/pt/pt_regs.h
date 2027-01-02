@@ -258,7 +258,7 @@ static inline int wake_lock_active(struct wake_lock *lock)
 #endif /* PARADE_FINGERPRINT_NOTIFY_ENABLE */
 
 #if defined(PARADE_LPWG_ENABLE)
-	#define PARADE_PROXIMITY_SUPPORT_ENABLE
+//#define PARADE_PROXIMITY_SUPPORT_ENABLE
 
 	#if defined(PARADE_PROXIMITY_SUPPORT_ENABLE)
 		#include <misc/proximity.h>

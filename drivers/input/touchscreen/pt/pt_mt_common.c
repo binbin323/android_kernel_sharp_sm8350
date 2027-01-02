@@ -1744,30 +1744,28 @@ static void pt_mt_send_dummy_event(struct pt_core_data *cd,
 		md->lpwg.double_tap_y = cd->gesture_data[3] << 8 | cd->gesture_data[2];
 
 #if defined(PARADE_PROXIMITY_SUPPORT_ENABLE)
-		if (pt_mt_proximity_check(md) != PARADE_PROXIMITY_NEAR) {
-			sysfs_notify(&dev->kobj, NULL, pt_mt_sysfs_wake_event.attr.name);
-
-			mutex_lock(&cd->lpwg_wake_lock_on_mutex);
-
-			if (cd->lpwg_wake_lock_on == false) {
-				cd->lpwg_wake_lock_on = true;
-				pt_debug(dev, DL_DEBUG, "%s: wake_lock(lpwg_wake_lock)\n", __func__);
-				wake_lock(&cd->lpwg_wake_lock);
-			}
-
-			mutex_unlock(&cd->lpwg_wake_lock_on_mutex);
-
-			cancel_delayed_work(&cd->lpwg_wake_lock_timer);
-			schedule_delayed_work(&cd->lpwg_wake_lock_timer,
-									msecs_to_jiffies(PARADE_LPWG_WAKE_LOCK_TIMEOUT_MS));
-		}
-		else{
+		if (pt_mt_proximity_check(md) == PARADE_PROXIMITY_NEAR) {
 			pt_debug(dev, DL_DEBUG, "%s: [LPWG] proximity near\n",
 				__func__);
+			return;
 		}
-#else /* PARADE_PROXIMITY_SUPPORT_ENABLE */
-		sysfs_notify(&dev->kobj, NULL, pt_mt_sysfs_wake_event.attr.name);
 #endif /* PARADE_PROXIMITY_SUPPORT_ENABLE */
+
+		mutex_lock(&cd->lpwg_wake_lock_on_mutex);
+
+		if (cd->lpwg_wake_lock_on == false) {
+			cd->lpwg_wake_lock_on = true;
+			pt_debug(dev, DL_DEBUG, "%s: wake_lock(lpwg_wake_lock)\n", __func__);
+			wake_lock(&cd->lpwg_wake_lock);
+		}
+
+		mutex_unlock(&cd->lpwg_wake_lock_on_mutex);
+
+		cancel_delayed_work(&cd->lpwg_wake_lock_timer);
+		schedule_delayed_work(&cd->lpwg_wake_lock_timer,
+								msecs_to_jiffies(PARADE_LPWG_WAKE_LOCK_TIMEOUT_MS));
+
+		sysfs_notify(&dev->kobj, NULL, pt_mt_sysfs_wake_event.attr.name);
 	}
 	else if (cd->gesture_id == GESTURE_SINGLE_FINGER_LONG_TOUCH && (cd->sleep_state == SS_SLEEP_ON)) {
 		unsigned long ids = 0;
