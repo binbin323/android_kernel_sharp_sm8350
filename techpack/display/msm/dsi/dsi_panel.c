@@ -3860,6 +3860,9 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 	dsi_panel_update_util(panel, parser_node);
 	utils = &panel->utils;
 
+#ifdef CONFIG_SHARP_DISPLAY
+	panel->aod_idle_1hz = utils->read_bool(utils->data, "sharp,aod-idle-1hz");
+#endif
 	panel->name = utils->get_property(utils->data,
 				"qcom,mdss-dsi-panel-name", NULL);
 	if (!panel->name)
@@ -4708,6 +4711,44 @@ error:
 	return rc;
 }
 
+#ifdef CONFIG_SHARP_DISPLAY
+static int dsi_panel_set_mfr_locked(struct dsi_panel *panel, int mfr);
+
+/* Serialize delayed idle entry with frame updates and power transitions. */
+static int dsi_panel_aod_idle_locked(struct dsi_panel *panel, bool idle)
+{
+	if (!panel->aod_active)
+		return 0;
+
+	return dsi_panel_set_mfr_locked(panel, idle ? 1 : MFR_INIT_VALUE_AOD);
+}
+
+static int dsi_panel_exit_aod_locked(struct dsi_panel *panel)
+{
+	int rc;
+
+	if (!panel->aod_active)
+		return 0;
+
+	rc = dsi_panel_set_mfr_locked(panel, panel->pre_aod_mfr);
+	if (!rc)
+		WRITE_ONCE(panel->aod_active, false);
+
+	return rc;
+}
+
+int dsi_panel_set_aod_idle(struct dsi_panel *panel, bool idle)
+{
+	int rc;
+
+	mutex_lock(&panel->panel_lock);
+	rc = dsi_panel_aod_idle_locked(panel, idle);
+	mutex_unlock(&panel->panel_lock);
+
+	return rc;
+}
+#endif
+
 int dsi_panel_set_lp1(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -4738,7 +4779,12 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 		       panel->name, rc);
 #ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
 	if (!rc) {
+		/* A transient 1 Hz setting must not persist into normal use. */
+		if (panel->aod_idle_1hz && !panel->aod_active)
+			panel->pre_aod_mfr = panel->mfr == 30 ? 30 :
+				MFR_INIT_VALUE_PANEL_ON;
 		panel->mfr = MFR_INIT_VALUE_AOD;
+		WRITE_ONCE(panel->aod_active, panel->aod_idle_1hz);
 	}
 #endif /* CONFIG_SHARP_DISPLAY */
 exit:
@@ -4759,6 +4805,11 @@ int dsi_panel_set_lp2(struct dsi_panel *panel)
 	if (!panel->panel_initialized)
 		goto exit;
 
+#ifdef CONFIG_SHARP_DISPLAY
+	rc = dsi_panel_exit_aod_locked(panel);
+	if (rc)
+		goto exit;
+#endif
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP2);
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP2 cmd, rc=%d\n",
@@ -4793,6 +4844,11 @@ int dsi_panel_set_nolp(struct dsi_panel *panel)
 	     panel->power_mode == SDE_MODE_DPMS_LP2))
 		dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 			"ibb", REGULATOR_MODE_NORMAL);
+#ifdef CONFIG_SHARP_DISPLAY
+	rc = dsi_panel_exit_aod_locked(panel);
+	if (rc)
+		goto exit;
+#endif
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_NOLP cmd, rc=%d\n",
@@ -5265,6 +5321,9 @@ int dsi_panel_disable(struct dsi_panel *panel)
 		}
 	}
 	panel->panel_initialized = false;
+#ifdef CONFIG_SHARP_DISPLAY
+	WRITE_ONCE(panel->aod_active, false);
+#endif
 	panel->power_mode = SDE_MODE_DPMS_OFF;
 
 	mutex_unlock(&panel->panel_lock);
@@ -5480,16 +5539,9 @@ static int dsi_panel_parse_brightness(struct dsi_panel *panel,
 #endif /* CONFIG_SHARP_DISPLAY */
 
 #ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */ /* CUST_ID_00036 */
-int dsi_panel_set_mfr(struct dsi_panel *panel, int mfr)
+static int dsi_panel_set_mfr_locked(struct dsi_panel *panel, int mfr)
 {
 	int rc = 0;
-
-	if (!panel) {
-		DSI_ERR("invalid params\n");
-		return -EINVAL;
-	}
-
-	mutex_lock(&panel->panel_lock);
 
 	if (!dsi_panel_initialized(panel)) {
 		DSI_DEBUG("panel not initialized\n");
@@ -5539,6 +5591,18 @@ int dsi_panel_set_mfr(struct dsi_panel *panel, int mfr)
 	DSI_DEBUG("set mfr(%d)\n", mfr);
 
 error:
+	return rc;
+}
+
+int dsi_panel_set_mfr(struct dsi_panel *panel, int mfr)
+{
+	int rc;
+
+	if (!panel)
+		return -EINVAL;
+
+	mutex_lock(&panel->panel_lock);
+	rc = dsi_panel_set_mfr_locked(panel, mfr);
 	mutex_unlock(&panel->panel_lock);
 	return rc;
 }

@@ -218,6 +218,11 @@ int drm_oneshot_hz_recovery(bool post_proc)
 	oneshot_ctx.before_mfr = 0;
 	oneshot_ctx.state1hz = DRM_NONE;
 	mutex_unlock(&oneshot_ctx.drm_oneshot_lock);
+
+	/* LP1 already replaced any temporary ON refresh setting. */
+	if (READ_ONCE(panel->aod_active))
+		return dsi_panel_set_aod_idle(panel, false);
+
 	switch (state) {
 	case DRM_NONE:
 	case DRM_CAN_1HZ:
@@ -273,7 +278,8 @@ int drm_oneshot_request_delayed_work(void)
 	}
 
 	pr_debug("%s: in (power_mode:%d)\n", __func__, panel->power_mode);
-	if (panel->power_mode != SDE_MODE_DPMS_ON) {
+	if (panel->power_mode != SDE_MODE_DPMS_ON &&
+	    !READ_ONCE(panel->aod_active)) {
 		pr_debug("%s:skip to queue_work().\n", __func__);
 		goto exit;
 	}
@@ -432,6 +438,15 @@ static void drm_oneshot_delayed_work(struct work_struct *work)
 	enum drm_outdoor outdoor = 0;
 	enum drm_hist1hz hist1hz = 0;
 	enum drm_state1hz outdoor_hist = 0;
+	struct dsi_panel *panel = oneshot_ctx.display->panel;
+
+	/* AOD uses the panel's MFR commands independently of the ON policy. */
+	if (READ_ONCE(panel->aod_active)) {
+		dsi_panel_set_aod_idle(panel, true);
+		return;
+	}
+	if (panel->power_mode != SDE_MODE_DPMS_ON)
+		return;
 
 	SDE_ATRACE_BEGIN("drm_oneshot_delayed_work");
 	pr_debug("%s: in\n", __func__);

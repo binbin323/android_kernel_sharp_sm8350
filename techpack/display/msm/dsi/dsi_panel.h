@@ -320,6 +320,9 @@ struct dsi_panel {
 #endif /*  CONFIG_SHARP_DISPLAY */
 #ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
 	int mfr;
+	bool aod_idle_1hz;
+	bool aod_active;
+	u8 pre_aod_mfr;
 #endif /*  CONFIG_SHARP_DISPLAY */
 #ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00036 */
 	unsigned char bias_register;
@@ -468,6 +471,7 @@ void dsi_panel_dealloc_cmd_packets(struct dsi_panel_cmd_set *set);
 
 #ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00016 */
 int dsi_panel_set_mfr(struct dsi_panel *panel, int mfr);
+int dsi_panel_set_aod_idle(struct dsi_panel *panel, bool idle);
 #endif /* CONFIG_SHARP_DISPLAY */
 
 #ifdef CONFIG_SHARP_DISPLAY /* CUST_ID_00033 */
