@@ -13325,6 +13325,25 @@ static void pt_lpwg_wake_lock_timer(struct work_struct *work)
 
 	mutex_unlock(&cd->lpwg_wake_lock_on_mutex);
 }
+static void pt_qbt_fd_work(struct work_struct *work)
+{
+	struct delayed_work *dw = container_of(work, struct delayed_work, work);
+	struct pt_core_data *cd = container_of(dw, struct pt_core_data, qbt_fd_work);
+	int on = qbt_fd_is_enabled() ? 1 : 0;
+
+	pt_lpwg_set_state(cd, PARADE_LPWG_GESTURE_SINGLE_FINGER_LONG_TOUCH, on);
+}
+static int pt_qbt_fd_notifier_cb(struct notifier_block *nb,
+		unsigned long action, void *data)
+{
+	struct pt_core_data *cd =
+			container_of(nb, struct pt_core_data, qbt_fd_notifier);
+	unsigned long delay = action ? 0 :
+			msecs_to_jiffies(PARADE_LPWG_QBT_FD_DISABLE_DELAY_MS);
+
+	mod_delayed_work(system_wq, &cd->qbt_fd_work, delay);
+	return NOTIFY_OK;
+}
 #endif /* PARADE_LPWG_ENABLE */
 
 #if defined(PARADE_CHARGER_ARMOR_ENABLE)
@@ -18419,6 +18438,14 @@ skip_enum:
 	cd->core_probe_complete = 1;
 	mutex_unlock(&cd->system_lock);
 
+#if defined(PARADE_LPWG_ENABLE)
+	INIT_DELAYED_WORK(&cd->qbt_fd_work, pt_qbt_fd_work);
+	cd->qbt_fd_notifier.notifier_call = pt_qbt_fd_notifier_cb;
+	qbt_fd_notifier_register(&cd->qbt_fd_notifier);
+	if (qbt_fd_is_enabled())
+		mod_delayed_work(system_wq, &cd->qbt_fd_work, 0);
+#endif /* PARADE_LPWG_ENABLE */
+
 	pt_debug(dev, DL_WARN, "%s: TTDL Core Probe Completed Successfully\n",
 		__func__);
 	return 0;
@@ -18509,6 +18536,10 @@ int pt_release(struct pt_core_data *cd)
 		drm_panel_notifier_unregister(pt_active_panel, &cd->drm_notifier);
 	}
 #endif
+#if defined(PARADE_LPWG_ENABLE)
+	qbt_fd_notifier_unregister(&cd->qbt_fd_notifier);
+	cancel_delayed_work_sync(&cd->qbt_fd_work);
+#endif /* PARADE_LPWG_ENABLE */
 #ifdef PARADE_USE_CLASS_IF
 	shtps_class_if_exit();
 #endif

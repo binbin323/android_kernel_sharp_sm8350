@@ -258,6 +258,7 @@ static inline int wake_lock_active(struct wake_lock *lock)
 #endif /* PARADE_FINGERPRINT_NOTIFY_ENABLE */
 
 #if defined(PARADE_LPWG_ENABLE)
+	#include <linux/qbt_fd_notifier.h>
 //#define PARADE_PROXIMITY_SUPPORT_ENABLE
 
 	#if defined(PARADE_PROXIMITY_SUPPORT_ENABLE)
@@ -272,6 +273,7 @@ static inline int wake_lock_active(struct wake_lock *lock)
 	#define PARADE_LPWG_GESTURE_2_FINGERS_LONG_TOUCH		(1<<3)
 
 	#define PARADE_LPWG_WAKE_LOCK_TIMEOUT_MS		2000
+	#define PARADE_LPWG_QBT_FD_DISABLE_DELAY_MS		500
 
 	PT_PARAM_DEF(PARADE_PRM_LPWG_RESUME_RESET_ENABLE,	1);
 #endif /* PARADE_LPWG_ENABLE */
@@ -1980,6 +1982,8 @@ struct pt_core_data {
 	bool lpwg_wake_lock_on;
 	struct wake_lock lpwg_wake_lock;
 	struct delayed_work lpwg_wake_lock_timer;
+	struct notifier_block qbt_fd_notifier;
+	struct delayed_work qbt_fd_work;
 #endif /* PARADE_LPWG_ENABLE */
 #if defined(PARADE_LPMODE_ENABLE)
 	unsigned int lpmode_req_state;

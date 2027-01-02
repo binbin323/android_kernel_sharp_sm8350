@@ -29,6 +29,7 @@
 #include <linux/poll.h>
 #include <linux/input.h>
 #include <uapi/linux/qbt_handler.h>
+#include <linux/qbt_fd_notifier.h>
 /* SHARP_EXTEND [FINGERPRINT-Drv-000] Start */
 #include <linux/regulator/consumer.h>
 #include <linux/delay.h>
@@ -101,6 +102,27 @@ struct fw_ipc_info {
 /* SHARP_EXTEND [FINGERPRINT-Drv-068] Start */
 struct wakeup_source *wakeup_source_fp;
 /* SHARP_EXTEND [FINGERPRINT-Drv-068] End */
+
+static BLOCKING_NOTIFIER_HEAD(qbt_fd_notifier_list);
+static atomic_t qbt_fd_enabled = ATOMIC_INIT(0);
+
+int qbt_fd_notifier_register(struct notifier_block *nb)
+{
+	return blocking_notifier_chain_register(&qbt_fd_notifier_list, nb);
+}
+EXPORT_SYMBOL_GPL(qbt_fd_notifier_register);
+
+int qbt_fd_notifier_unregister(struct notifier_block *nb)
+{
+	return blocking_notifier_chain_unregister(&qbt_fd_notifier_list, nb);
+}
+EXPORT_SYMBOL_GPL(qbt_fd_notifier_unregister);
+
+bool qbt_fd_is_enabled(void)
+{
+	return atomic_read(&qbt_fd_enabled) != 0;
+}
+EXPORT_SYMBOL_GPL(qbt_fd_is_enabled);
 /* SHARP_EXTEND [FINGERPRINT-Drv-000] Start */
 #define pinctrl_action_error -1
 static struct pinctrl *qbt_pinctrl;
@@ -471,10 +493,6 @@ static void qbt_touch_work_func(struct work_struct *work)
 	struct timespec timestamp;
 	int slot = 0;
 
-/* SHARP_EXTEND [FINGERPRINT-Drv-068] Start */
-	static bool td = false;
-/* SHARP_EXTEND [FINGERPRINT-Drv-068] End */
-
 	if (!work) {
 		pr_err("NULL pointer passed\n");
 		return;
@@ -485,6 +503,8 @@ static void qbt_touch_work_func(struct work_struct *work)
 	config = &fd_touch->config;
 	finger_event.touch_valid = true;
 	for (slot = 0; slot < MT_MAX_FINGERS; slot++) {
+		bool synthetic_td = false;
+
 		memcpy(&current_event, &fd_touch->current_events[slot],
 				sizeof(current_event));
 		fd_touch->current_events[slot].updated = false;
@@ -498,13 +518,15 @@ static void qbt_touch_work_func(struct work_struct *work)
 				sizeof(current_event));
 
 /* SHARP_EXTEND [FINGERPRINT-Drv-068] Start */
-		if (current_event.id < 0 && last_event.id < 0 && !td) {
+		if (current_event.id < 0 && last_event.id < 0) {
 			if (slot > 0) {
 				pr_debug("skip to report dummy finger down\n");
 				break;
 			}
+			if (!qbt_touch_filter_aoi_region(&current_event, config))
+				continue;
 			finger_event.state = QBT_EVENT_FINGER_DOWN;
-			td = true;
+			synthetic_td = true;
 			pm_wakeup_ws_event(wakeup_source_fp, msecs_to_jiffies(4000), true);
 		}
 /* SHARP_EXTEND [FINGERPRINT-Drv-068] End */
@@ -548,9 +570,8 @@ static void qbt_touch_work_func(struct work_struct *work)
 
 		qbt_fd_report_event(drvdata, &finger_event);
 /* SHARP_EXTEND [FINGERPRINT-Drv-068] Start */
-		if (td) {
+		if (synthetic_td) {
 			finger_event.state = QBT_EVENT_FINGER_UP;
-			td = false;
 			mdelay(250);
 			qbt_fd_report_event(drvdata, &finger_event);
 		}
@@ -661,6 +682,7 @@ static long qbt_ioctl(
 		struct file *file, unsigned int cmd, unsigned long arg)
 {
 	int rc = 0;
+	int fd_notify = -1;
 	void __user *priv_arg = (void __user *)arg;
 	struct qbt_drvdata *drvdata;
 
@@ -706,6 +728,8 @@ static long qbt_ioctl(
 				!drvdata->fd_gpio.irq_enabled) {
 			enable_irq(drvdata->fd_gpio.irq);
 			drvdata->fd_gpio.irq_enabled = true;
+			atomic_set(&qbt_fd_enabled, 1);
+			fd_notify = 1;
 			pr_debug("%s: QBT_ENABLE_FD\n", __func__);
 		}
 		break;
@@ -716,6 +740,8 @@ static long qbt_ioctl(
 				drvdata->fd_gpio.irq_enabled) {
 			disable_irq(drvdata->fd_gpio.irq);
 			drvdata->fd_gpio.irq_enabled = false;
+			atomic_set(&qbt_fd_enabled, 0);
+			fd_notify = 0;
 			pr_debug("%s: QBT_DISABLE_FD\n", __func__);
 			/* SHARP_EXTEND [FINGERPRINT-Drv-000] Start */
 			{
@@ -867,6 +893,8 @@ static long qbt_ioctl(
 
 end:
 	mutex_unlock(&drvdata->mutex);
+	if (fd_notify >= 0)
+		blocking_notifier_call_chain(&qbt_fd_notifier_list, fd_notify, NULL);
 	return rc;
 }
 
